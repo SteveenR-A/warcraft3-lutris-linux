@@ -31,11 +31,12 @@ Run these checks before changing anything:
    python3 wc3_lutris.py --non-interactive --mode <both|wc3-only|w3c-only> \
      --base-dir <BASE_DIR> [--existing-wc3-dir <WC3_DIR>] --dry-run
    ```
-2. Execute after confirmation:
+2. Execute after confirmation (pass `--download-installers` to also fetch `Battle.net-Setup.exe` and `w3champions-Setup-1.5.6.exe`; pass `--no-init-prefixes` only if prefixes are already initialized and you want to skip `wineboot -u`):
    ```bash
    python3 wc3_lutris.py --non-interactive --mode <both|wc3-only|w3c-only> \
-     --base-dir <BASE_DIR> [--existing-wc3-dir <WC3_DIR>]
+     --base-dir <BASE_DIR> [--existing-wc3-dir <WC3_DIR>] [--download-installers]
    ```
+3. On a fresh host without existing `Battle.net.exe` / `W3Champions.exe`, run the printed `wine` / `umu-run` installer commands (or launch the installers via Lutris) into the initialized prefixes so the user can sign into Battle.net and complete game/client setup.
 
 ---
 
@@ -52,10 +53,11 @@ Do **not** claim an installation works without verifying the relevant checks:
    - If the prefix already existed before patching the runner, confirm `<soda_prefix>/drive_c/windows/system32/crypt32.dll` matches the patched hash (or copy it over if not a symlink).
 3. **Symlink & container visibility (when `both` or `w3c-only`):**
    - Verify `readlink -f "<ge_prefix>/drive_c/Program Files (x86)/Warcraft III"` resolves to the real `Warcraft III` folder.
+   - Verify `<ge_prefix>/drive_c/windows/system32/wscript.exe` exists (created by `umu-run wineboot -u`) and `drive_c/users/steamuser` / `drive_c/users/<user>` resolve consistently with `Battle.net.config` (`GameLaunchWindowBehavior = "0"`).
    - Verify `umu-run` (`pressure-vessel`) can see `C:\Program Files (x86)\Warcraft III\_retail_\x86_64\Warcraft III.exe` through that symlink.
 4. **Live user validation (after user installs Battle.net/WC3/W3Champions binaries):**
    - Normal Warcraft III: check `<Documents>/Warcraft III/Logs/War3Log.txt` and `<soda_prefix>/drive_c/users/<user>/AppData/Local/Battle.net/BlizzardBrowser/Logs/CEF-*.log` (no 6 GPU crashes; `Browser-*.log` shows `first page load completed`).
-   - W3Champions: check `<ge_prefix>/drive_c/users/<user>/W3Champions/logs/w3champions.*.log` for `GameLaunched`, `GameReady`, and `LAN Test successful` (no `E3000` / `VerifyJob` failure).
+   - W3Champions: check `<ge_prefix>/drive_c/users/<steamuser_or_user>/W3Champions/logs/w3champions.*.log` for `GameLaunched`, `GameReady`, and `LAN Test successful` (no `E3000` / `VerifyJob` failure).
 
 ---
 

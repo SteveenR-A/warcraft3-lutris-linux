@@ -46,6 +46,12 @@ GE_W3C_TARBALL_URL = (
 GE_W3C_SHA256SUMS_URL = (
     f"https://github.com/davex32/proton-ge-w3c/releases/download/{GE_W3C_RELEASE_TAG}/SHA256SUMS"
 )
+BATTLENET_SETUP_URL = (
+    "https://downloader.battle.net/download/getInstallerForGame?os=win&gameProgram=BATTLENET_APP&version=Live"
+)
+W3C_SETUP_URL = (
+    "https://github.com/w3champions/launcher/releases/download/v1.5.6/w3champions-Setup-1.5.6.exe"
+)
 
 VENDOR_FILTER_MAP = {
     "0x8086": "Intel",
@@ -62,6 +68,7 @@ MESSAGES = {
         "ask_hybrid": "¿Usar split de GPU híbrida DXVK (iGPU={igpu} para launchers, dGPU={dgpu} para el juego)? [S/n]: ",
         "ask_silent": "¿Usar lanzador silencioso con wscript.exe (.vbs) para evitar consola cmd.exe en W3Champions? [S/n]: ",
         "ask_download": "¿Descargar/verificar runners desde GitHub si no están presentes? [S/n]: ",
+        "ask_download_installers": "¿Descargar también los instaladores Battle.net-Setup.exe y W3Champions-Setup? [S/n]: ",
         "ask_lutris": "¿Registrar las entradas en Lutris (~/.local/share/lutris)? [S/n]: ",
         "dry_run_note": "[DRY-RUN] Simulación activa: no se modificará ningún archivo.",
         "lutris_running": "ERROR: Lutris está en ejecución. Ciérralo antes de modificar pga.db.",
@@ -75,6 +82,7 @@ MESSAGES = {
         "ask_hybrid": "Enable DXVK hybrid GPU split (iGPU={igpu} for launchers, dGPU={dgpu} for game)? [Y/n]: ",
         "ask_silent": "Use silent wscript.exe (.vbs) launcher to hide cmd.exe console for W3Champions? [Y/n]: ",
         "ask_download": "Download/verify runners from GitHub if missing? [Y/n]: ",
+        "ask_download_installers": "Also download Battle.net-Setup.exe and W3Champions-Setup installers? [Y/n]: ",
         "ask_lutris": "Register entries in Lutris (~/.local/share/lutris)? [Y/n]: ",
         "dry_run_note": "[DRY-RUN] Simulation mode: no files will be modified.",
         "lutris_running": "ERROR: Lutris is currently running. Close Lutris before updating pga.db.",
@@ -95,6 +103,8 @@ class InstallPlan:
     dgpu_filter: str
     silent_vbs: bool
     download_runners: bool
+    download_installers: bool
+    init_prefixes: bool
     register_lutris: bool
     dxvk_path: str | None
     vkd3d_path: str | None
@@ -186,6 +196,7 @@ def prompt_interactive(args: argparse.Namespace) -> InstallPlan:
         silent_vbs = prompt_yes_no(msg(lang, "ask_silent"), default=True)
 
     download_runners = prompt_yes_no(msg(lang, "ask_download"), default=True)
+    download_installers = prompt_yes_no(msg(lang, "ask_download_installers"), default=True)
     register_lutris = prompt_yes_no(msg(lang, "ask_lutris"), default=True)
 
     lutris_dir = pathlib.Path(args.lutris_dir).expanduser()
@@ -203,6 +214,8 @@ def prompt_interactive(args: argparse.Namespace) -> InstallPlan:
         dgpu_filter=args.dgpu_filter or dgpu,
         silent_vbs=silent_vbs,
         download_runners=download_runners,
+        download_installers=download_installers,
+        init_prefixes=args.init_prefixes,
         register_lutris=register_lutris,
         dxvk_path=dxvk_path,
         vkd3d_path=vkd3d_path,
@@ -227,6 +240,8 @@ def plan_from_args(args: argparse.Namespace) -> InstallPlan:
         dgpu_filter=args.dgpu_filter or dgpu,
         silent_vbs=args.silent_vbs,
         download_runners=args.download,
+        download_installers=args.download_installers,
+        init_prefixes=args.init_prefixes,
         register_lutris=args.register_lutris,
         dxvk_path=args.dxvk_dir or find_latest_lutris_component(lutris_dir, "dxvk"),
         vkd3d_path=args.vkd3d_dir or find_latest_lutris_component(lutris_dir, "vkd3d"),
@@ -264,7 +279,11 @@ def safe_extract_tar(archive: pathlib.Path, dest_dir: pathlib.Path, dry_run: boo
         return dest_dir / archive.stem.split(".")[0]
     dest_dir.mkdir(parents=True, exist_ok=True)
     with tarfile.open(archive, "r:*") as tf:
-        top_names = {m.name.split("/")[0] for m in tf.getmembers() if m.name and not m.name.startswith(".")}
+        top_names: set[str] = set()
+        for m in tf.getmembers():
+            cleaned = m.name.lstrip("./")
+            if cleaned:
+                top_names.add(cleaned.split("/")[0])
         tf.extractall(dest_dir, filter="data")
     if len(top_names) == 1:
         return dest_dir / next(iter(top_names))
@@ -384,16 +403,59 @@ def link_shared_game_dir(target_wc3_dir: pathlib.Path, link_path: pathlib.Path, 
     link_path.symlink_to(target_wc3_dir)
 
 
-def ensure_steamuser_symlink(prefix_dir: pathlib.Path, username: str, dry_run: bool = False) -> None:
+def resolve_ge_user_profile(prefix_dir: pathlib.Path, username: str, dry_run: bool = False) -> pathlib.Path:
+    """Resolve active Wine user profile inside Proton prefix and link steamuser <-> username cleanly."""
     users_dir = prefix_dir / "drive_c" / "users"
     steamuser = users_dir / "steamuser"
     user_dir = users_dir / username
-    if not user_dir.exists() or steamuser.exists() or steamuser.is_symlink():
+
+    if user_dir.exists() and not user_dir.is_symlink():
+        if not steamuser.exists() and not steamuser.is_symlink():
+            if dry_run:
+                print(f"[DRY-RUN] symlink {steamuser} -> {username}")
+            else:
+                steamuser.symlink_to(username)
+        return user_dir
+
+    if steamuser.exists() and not steamuser.is_symlink():
+        if not user_dir.exists() and not user_dir.is_symlink():
+            if dry_run:
+                print(f"[DRY-RUN] symlink {user_dir} -> steamuser")
+            else:
+                user_dir.symlink_to("steamuser")
+        return steamuser
+
+    # Uninitialized prefix fallback: Proton defaults to steamuser on first boot.
+    return steamuser
+
+
+def init_wine_prefix(prefix_dir: pathlib.Path, runner_dir: pathlib.Path, is_proton: bool, dry_run: bool = False) -> None:
+    """Initialize a fresh Wine or Proton prefix with wineboot -u if system.reg is missing."""
+    if (prefix_dir / "system.reg").exists():
         return
     if dry_run:
-        print(f"[DRY-RUN] symlink {steamuser} -> {username}")
+        kind = "umu-run wineboot -u" if is_proton else "wineboot -u"
+        print(f"[DRY-RUN] initialize prefix {prefix_dir} via {kind}")
         return
-    steamuser.symlink_to(username)
+
+    prefix_dir.mkdir(parents=True, exist_ok=True)
+    env = os.environ.copy()
+    env["WINEPREFIX"] = str(prefix_dir)
+    if is_proton:
+        if not shutil.which("umu-run"):
+            raise RuntimeError("umu-run is required to initialize the GE-Proton prefix (install umu-launcher).")
+        env["PROTONPATH"] = str(runner_dir)
+        env["PROTON_NO_NTSYNC"] = "0"
+        env["WINENTSYNC"] = "1"
+        env["GAMEID"] = "umu-default"
+        subprocess.run(["umu-run", "wineboot", "-u"], env=env, check=True)
+    else:
+        wine_bin = runner_dir / "bin" / "wine"
+        wineserver_bin = runner_dir / "bin" / "wineserver"
+        env["WINEDLLOVERRIDES"] = "mscoree,mshtml="
+        subprocess.run([str(wine_bin), "wineboot", "-u"], env=env, check=True)
+        if wineserver_bin.exists():
+            subprocess.run([str(wineserver_bin), "-w"], env=env, check=False)
 
 
 def deploy_w3c_launchers(prefix_dir: pathlib.Path, dry_run: bool = False) -> None:
@@ -692,6 +754,22 @@ def prepare_runners(plan: InstallPlan) -> tuple[pathlib.Path | None, pathlib.Pat
     return soda_runner, ge_runner
 
 
+def prepare_installers(plan: InstallPlan) -> tuple[pathlib.Path | None, pathlib.Path | None]:
+    downloads_dir = plan.base_dir / "downloads"
+    bnet_installer: pathlib.Path | None = downloads_dir / "Battle.net-Setup.exe"
+    w3c_installer: pathlib.Path | None = (
+        downloads_dir / "w3champions-Setup-1.5.6.exe" if plan.mode in ("both", "w3c-only") else None
+    )
+
+    if plan.download_installers:
+        if bnet_installer is not None and not bnet_installer.exists():
+            download_file(BATTLENET_SETUP_URL, bnet_installer, dry_run=plan.dry_run)
+        if w3c_installer is not None and not w3c_installer.exists():
+            download_file(W3C_SETUP_URL, w3c_installer, dry_run=plan.dry_run)
+
+    return bnet_installer, w3c_installer
+
+
 def execute_plan(plan: InstallPlan) -> None:
     if plan.dry_run:
         print(msg(plan.lang, "dry_run_note"))
@@ -704,13 +782,22 @@ def execute_plan(plan: InstallPlan) -> None:
         dxvk_conf = plan.base_dir / "dxvk-hybrid-gpu.conf"
         write_dxvk_hybrid_conf(dxvk_conf, plan.igpu_filter, plan.dgpu_filter, dry_run=plan.dry_run)
 
-    prepare_runners(plan)
+    soda_runner, ge_runner = prepare_runners(plan)
+    bnet_installer, w3c_installer = prepare_installers(plan)
 
     username = getpass.getuser()
 
     if plan.mode in ("both", "wc3-only"):
         if not plan.dry_run:
             soda_prefix.mkdir(parents=True, exist_ok=True)
+        if plan.init_prefixes and soda_runner is not None and (
+            (plan.dry_run and plan.download_runners) or (soda_runner / "bin" / "wine").exists()
+        ):
+            init_wine_prefix(soda_prefix, soda_runner, is_proton=False, dry_run=plan.dry_run)
+        prefix_crypt32 = soda_prefix / "drive_c/windows/system32/crypt32.dll"
+        if prefix_crypt32.exists() and not prefix_crypt32.is_symlink():
+            prefix_status = apply_crypt32_certfix(prefix_crypt32, dry_run=plan.dry_run)
+            print(f"Soda prefix crypt32.dll certfix: {prefix_status}")
         ensure_user_reg_overrides(soda_prefix / "user.reg", dry_run=plan.dry_run)
         if plan.existing_wc3_dir is not None:
             link_shared_game_dir(
@@ -722,10 +809,16 @@ def execute_plan(plan: InstallPlan) -> None:
     if plan.mode in ("both", "w3c-only"):
         if not plan.dry_run:
             ge_prefix.mkdir(parents=True, exist_ok=True)
+        if plan.init_prefixes and ge_runner is not None and (
+            (plan.dry_run and plan.download_runners)
+            or (ge_runner / "proton").exists()
+            or (ge_runner / "files" / "bin" / "wine").exists()
+        ):
+            init_wine_prefix(ge_prefix, ge_runner, is_proton=True, dry_run=plan.dry_run)
         ensure_user_reg_overrides(ge_prefix / "user.reg", dry_run=plan.dry_run)
-        ensure_steamuser_symlink(ge_prefix, username, dry_run=plan.dry_run)
+        ge_user_dir = resolve_ge_user_profile(ge_prefix, username, dry_run=plan.dry_run)
         update_battlenet_config(
-            ge_prefix / f"drive_c/users/{username}/AppData/Roaming/Battle.net/Battle.net.config",
+            ge_user_dir / "AppData/Roaming/Battle.net/Battle.net.config",
             dry_run=plan.dry_run,
         )
         deploy_w3c_launchers(ge_prefix, dry_run=plan.dry_run)
@@ -746,22 +839,26 @@ def execute_plan(plan: InstallPlan) -> None:
     print(msg(plan.lang, "done_header"))
     for entry in entries:
         print(f"  - {entry['name']} ({entry['slug']}) -> {entry['directory']}")
+    bnet_str = str(bnet_installer) if bnet_installer else "<Battle.net-Setup.exe>"
+    w3c_str = str(w3c_installer) if w3c_installer else "<w3champions-Setup-1.5.6.exe>"
     if plan.lang == "es":
         print("\nSiguientes pasos manuales:")
         if plan.mode in ("both", "wc3-only"):
-            print("  1. Abre Lutris y ejecuta 'Battle.net (W3C Lutris)' para iniciar sesión e instalar Warcraft III en C:\\Program Files (x86)\\Warcraft III.")
-            print("  2. Comprueba 'Warcraft III (Lutris)' hasta el menú principal.")
+            print(f"  1. Instala Battle.net en el prefijo Soda si aún no existe:\n     WINEPREFIX='{soda_prefix}' '{soda_runner}/bin/wine' '{bnet_str}'")
+            print("  2. Abre Lutris y ejecuta 'Battle.net (W3C Lutris)' para iniciar sesión e instalar Warcraft III en C:\\Program Files (x86)\\Warcraft III.")
+            print("  3. Comprueba 'Warcraft III (Lutris)' hasta el menú principal.")
         if plan.mode in ("both", "w3c-only"):
-            print("  3. Instala W3Champions.exe en el prefijo GE (C:\\Program Files\\W3Champions) e inicia sesión en Battle.net dentro de ese prefijo.")
-            print("  4. Lanza 'W3Champions (GE-W3C)' desde Lutris (abrirá Battle.net + W3Champions sin ventana cmd.exe).")
+            print(f"  4. Instala Battle.net y W3Champions en el prefijo GE si aún no existen:\n     WINEPREFIX='{ge_prefix}' PROTONPATH='{ge_runner}' umu-run '{bnet_str}'\n     WINEPREFIX='{ge_prefix}' PROTONPATH='{ge_runner}' umu-run '{w3c_str}'")
+            print("  5. Inicia sesión en Battle.net dentro del prefijo GE y lanza 'W3Champions (GE-W3C)' desde Lutris (sin ventana cmd.exe si elegiste VBS).")
     else:
         print("\nNext manual steps:")
         if plan.mode in ("both", "wc3-only"):
-            print("  1. Open Lutris and run 'Battle.net (W3C Lutris)' to sign in and install Warcraft III into C:\\Program Files (x86)\\Warcraft III.")
-            print("  2. Verify 'Warcraft III (Lutris)' reaches the main menu.")
+            print(f"  1. Install Battle.net in the Soda prefix if not already installed:\n     WINEPREFIX='{soda_prefix}' '{soda_runner}/bin/wine' '{bnet_str}'")
+            print("  2. Open Lutris and run 'Battle.net (W3C Lutris)' to sign in and install Warcraft III into C:\\Program Files (x86)\\Warcraft III.")
+            print("  3. Verify 'Warcraft III (Lutris)' reaches the main menu.")
         if plan.mode in ("both", "w3c-only"):
-            print("  3. Install W3Champions.exe inside the GE prefix (C:\\Program Files\\W3Champions) and sign into Battle.net in that prefix.")
-            print("  4. Launch 'W3Champions (GE-W3C)' from Lutris (starts Battle.net + W3Champions without a cmd.exe console window).")
+            print(f"  4. Install Battle.net and W3Champions in the GE prefix if not already installed:\n     WINEPREFIX='{ge_prefix}' PROTONPATH='{ge_runner}' umu-run '{bnet_str}'\n     WINEPREFIX='{ge_prefix}' PROTONPATH='{ge_runner}' umu-run '{w3c_str}'")
+            print("  5. Sign into Battle.net inside the GE prefix and launch 'W3Champions (GE-W3C)' from Lutris (no cmd.exe console window when VBS is enabled).")
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -779,6 +876,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-silent-vbs", dest="silent_vbs", action="store_false")
     p.add_argument("--download", dest="download", action="store_true", default=True)
     p.add_argument("--no-download", dest="download", action="store_false")
+    p.add_argument("--download-installers", dest="download_installers", action="store_true", default=False)
+    p.add_argument("--no-download-installers", dest="download_installers", action="store_false")
+    p.add_argument("--init-prefixes", dest="init_prefixes", action="store_true", default=True)
+    p.add_argument("--no-init-prefixes", dest="init_prefixes", action="store_false")
     p.add_argument("--register-lutris", dest="register_lutris", action="store_true", default=True)
     p.add_argument("--no-register-lutris", dest="register_lutris", action="store_false")
     p.add_argument("--dxvk-dir", help="Explicit DXVK directory path for Soda entries")

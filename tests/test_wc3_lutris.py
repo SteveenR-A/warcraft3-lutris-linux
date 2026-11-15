@@ -1,7 +1,10 @@
+import hashlib
+import io
 import json
 import pathlib
 import sqlite3
 import sys
+import tarfile
 import tempfile
 import unittest
 from unittest import mock
@@ -80,6 +83,8 @@ class TestWc3Lutris(unittest.TestCase):
                 dgpu_filter="NVIDIA",
                 silent_vbs=True,
                 download_runners=False,
+                download_installers=False,
+                init_prefixes=False,
                 register_lutris=True,
                 dxvk_path=None,
                 vkd3d_path=None,
@@ -105,6 +110,8 @@ class TestWc3Lutris(unittest.TestCase):
                 dgpu_filter="NVIDIA",
                 silent_vbs=True,
                 download_runners=False,
+                download_installers=False,
+                init_prefixes=False,
                 register_lutris=True,
                 dxvk_path="/opt/dxvk",
                 vkd3d_path="/opt/vkd3d",
@@ -140,6 +147,102 @@ class TestWc3Lutris(unittest.TestCase):
             fake_dll.write_bytes(b"unexpected")
             res = wc3_lutris.apply_crypt32_certfix(fake_dll, dry_run=False)
             self.assertTrue(res.startswith("skipped_unexpected_sha256:"))
+
+    def test_safe_extract_tar_with_dot_slash_prefix(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            archive = root / "test.tar.gz"
+            with tarfile.open(archive, "w:gz") as tf:
+                payload = b"hello"
+                info = tarfile.TarInfo("./GE-Proton11-7-W3C/proton")
+                info.size = len(payload)
+                tf.addfile(info, io.BytesIO(payload))
+            dest = root / "out"
+            extracted = wc3_lutris.safe_extract_tar(archive, dest, dry_run=False)
+            self.assertEqual(extracted, dest / "GE-Proton11-7-W3C")
+            self.assertTrue((extracted / "proton").exists())
+
+    def test_resolve_ge_user_profile_both_directions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            # 1) Fresh Proton prefix: steamuser is real dir
+            p1 = root / "fresh"
+            (p1 / "drive_c/users/steamuser").mkdir(parents=True)
+            chosen1 = wc3_lutris.resolve_ge_user_profile(p1, "alice", dry_run=False)
+            self.assertEqual(chosen1, p1 / "drive_c/users/steamuser")
+            self.assertTrue((p1 / "drive_c/users/alice").is_symlink())
+            self.assertEqual((p1 / "drive_c/users/alice").resolve(), chosen1.resolve())
+
+            # 2) Cloned Wine prefix: alice is real dir
+            p2 = root / "cloned"
+            (p2 / "drive_c/users/alice").mkdir(parents=True)
+            chosen2 = wc3_lutris.resolve_ge_user_profile(p2, "alice", dry_run=False)
+            self.assertEqual(chosen2, p2 / "drive_c/users/alice")
+            self.assertTrue((p2 / "drive_c/users/steamuser").is_symlink())
+            self.assertEqual((p2 / "drive_c/users/steamuser").resolve(), chosen2.resolve())
+
+    def test_apply_crypt32_certfix_and_prefix_sync(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            before = bytearray(wc3_lutris.CRYPT32_PATCH_OFFSET + 64)
+            before[wc3_lutris.CRYPT32_PATCH_OFFSET] = wc3_lutris.CRYPT32_OLD_BYTE
+            after = bytearray(before)
+            after[wc3_lutris.CRYPT32_PATCH_OFFSET] = wc3_lutris.CRYPT32_NEW_BYTE
+
+            before_sha = hashlib.sha256(before).hexdigest()
+            after_sha = hashlib.sha256(after).hexdigest()
+
+            base_dir = root / "base"
+            lutris_dir = root / "lutris"
+            soda_runner = base_dir / "runners" / wc3_lutris.SODA_RUNNER_NAME / "lib/wine/x86_64-windows"
+            soda_runner.mkdir(parents=True)
+            runner_dll = soda_runner / "crypt32.dll"
+            runner_dll.write_bytes(before)
+
+            soda_prefix_sys32 = base_dir / "warcraft-soda/prefix/drive_c/windows/system32"
+            soda_prefix_sys32.mkdir(parents=True)
+            prefix_dll = soda_prefix_sys32 / "crypt32.dll"
+            prefix_dll.write_bytes(before)
+
+            plan = wc3_lutris.InstallPlan(
+                lang="en",
+                mode="wc3-only",
+                base_dir=base_dir,
+                lutris_dir=lutris_dir,
+                existing_wc3_dir=None,
+                hybrid_gpu=False,
+                igpu_filter="Intel",
+                dgpu_filter="NVIDIA",
+                silent_vbs=True,
+                download_runners=False,
+                download_installers=False,
+                init_prefixes=False,
+                register_lutris=False,
+                dxvk_path=None,
+                vkd3d_path=None,
+                dry_run=False,
+            )
+            with (
+                mock.patch.object(wc3_lutris, "CRYPT32_BEFORE_SHA256", before_sha),
+                mock.patch.object(wc3_lutris, "CRYPT32_AFTER_SHA256", after_sha),
+            ):
+                wc3_lutris.execute_plan(plan)
+
+            self.assertEqual(hashlib.sha256(runner_dll.read_bytes()).hexdigest(), after_sha)
+            self.assertEqual(hashlib.sha256(prefix_dll.read_bytes()).hexdigest(), after_sha)
+            self.assertTrue(prefix_dll.with_suffix(".dll.before-certfix").exists())
+
+    def test_cli_flags_defaults_and_overrides(self) -> None:
+        parser = wc3_lutris.build_arg_parser()
+        args_default = parser.parse_args(["--non-interactive"])
+        plan_default = wc3_lutris.plan_from_args(args_default)
+        self.assertTrue(plan_default.init_prefixes)
+        self.assertFalse(plan_default.download_installers)
+
+        args_custom = parser.parse_args(["--non-interactive", "--no-init-prefixes", "--download-installers"])
+        plan_custom = wc3_lutris.plan_from_args(args_custom)
+        self.assertFalse(plan_custom.init_prefixes)
+        self.assertTrue(plan_custom.download_installers)
 
 
 if __name__ == "__main__":
