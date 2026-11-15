@@ -1,0 +1,12 @@
+# Hybrid iGPU/dGPU split for DXVK (D3D11) in Lutris Warcraft III / W3Champions.
+# Keep both Vulkan ICDs visible (do not force NVIDIA-only globally or hide the iGPU).
+# Launchers (Battle.net, W3Champions, WebView2) use the default filter on iGPU;
+# Warcraft III and its embedded BlizzardBrowser UI run on the discrete GPU.
+
+dxvk.deviceFilter = "{igpu_filter}"
+
+[Warcraft III.exe]
+dxvk.deviceFilter = "{dgpu_filter}"
+
+[BlizzardBrowser.exe]
+dxvk.deviceFilter = "{dgpu_filter}"
