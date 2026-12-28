@@ -81,6 +81,7 @@ MESSAGES = {
         "ask_silent": "¿Ocultar consola cmd.exe al abrir W3Champions? [{yn}]: ",
         "ask_download": "¿Descargar runners desde GitHub si faltan? [{yn}]: ",
         "ask_download_installers": "¿Descargar instaladores de Battle.net, WebView2 y W3Champions? [{yn}]: ",
+        "ask_download_installers_wc3": "¿Descargar instalador de Battle.net? [{yn}]: ",
         "ask_run_installers": "¿Abrir los instaladores Windows automáticamente al terminar? [{yn}]: ",
         "ask_lutris": "¿Registrar las entradas en Lutris? [{yn}]: ",
         "confirm_header": "\n--- Resumen ---",
@@ -109,6 +110,7 @@ MESSAGES = {
         "ask_silent": "Hide cmd.exe console window when launching W3Champions? [{yn}]: ",
         "ask_download": "Download missing runners from GitHub? [{yn}]: ",
         "ask_download_installers": "Download Battle.net, WebView2, and W3Champions installers? [{yn}]: ",
+        "ask_download_installers_wc3": "Download Battle.net installer? [{yn}]: ",
         "ask_run_installers": "Launch pending Windows installers automatically after setup? [{yn}]: ",
         "ask_lutris": "Register entries in Lutris? [{yn}]: ",
         "confirm_header": "\n--- Summary ---",
@@ -350,8 +352,9 @@ def prompt_interactive(args: argparse.Namespace) -> InstallPlan | None:
                     )
                 elif step == "download_installers":
                     yn = _yn_hint(lang, bool(state["download_installers"]))
+                    key = "ask_download_installers_wc3" if state["mode"] == "wc3-only" else "ask_download_installers"
                     state["download_installers"] = prompt_yes_no(
-                        msg(lang, "ask_download_installers", yn=yn),
+                        msg(lang, key, yn=yn),
                         default=bool(state["download_installers"]),
                         lang=lang,
                     )
@@ -373,13 +376,41 @@ def prompt_interactive(args: argparse.Namespace) -> InstallPlan | None:
                     )
                 elif step == "confirm":
                     print(msg(lang, "confirm_header"))
-                    print(f"  mode={state['mode']} | base_dir={state['base_dir']}")
-                    if state["existing_wc3_dir"]:
-                        print(f"  existing_wc3_dir={state['existing_wc3_dir']}")
-                    print(
-                        f"  hybrid_gpu={state['hybrid_gpu']} | download_runners={state['download_runners']} | "
-                        f"download_installers={state['download_installers']} | register_lutris={state['register_lutris']}"
-                    )
+                    yes_no = (lambda v: "Sí" if v else "No") if lang == "es" else (lambda v: "Yes" if v else "No")
+                    mode_labels = {
+                        "es": {
+                            "both": "Warcraft III + W3Champions — 2 prefijos",
+                            "w3c-only": "Solo W3Champions — 1 prefijo",
+                            "wc3-only": "Solo Warcraft III normal",
+                        },
+                        "en": {
+                            "both": "Warcraft III + W3Champions — dual prefix",
+                            "w3c-only": "W3Champions only — single prefix",
+                            "wc3-only": "Normal Warcraft III only",
+                        },
+                    }
+                    if lang == "es":
+                        print(f"  Modo: {mode_labels['es'][str(state['mode'])]}")
+                        print(f"  Carpeta base: {state['base_dir']}")
+                        if state["existing_wc3_dir"]:
+                            print(f"  Warcraft III existente: {state['existing_wc3_dir']}")
+                        print(f"  GPU híbrida: {yes_no(bool(state['hybrid_gpu']))}")
+                        print(f"  Descargar runners: {yes_no(bool(state['download_runners']))}")
+                        print(f"  Descargar instaladores: {yes_no(bool(state['download_installers']))}")
+                        if state["download_installers"]:
+                            print(f"  Abrir instaladores automáticamente: {yes_no(bool(state['run_installers']))}")
+                        print(f"  Registrar en Lutris: {yes_no(bool(state['register_lutris']))}")
+                    else:
+                        print(f"  Mode: {mode_labels['en'][str(state['mode'])]}")
+                        print(f"  Base directory: {state['base_dir']}")
+                        if state["existing_wc3_dir"]:
+                            print(f"  Existing Warcraft III: {state['existing_wc3_dir']}")
+                        print(f"  Hybrid GPU split: {yes_no(bool(state['hybrid_gpu']))}")
+                        print(f"  Download runners: {yes_no(bool(state['download_runners']))}")
+                        print(f"  Download installers: {yes_no(bool(state['download_installers']))}")
+                        if state["download_installers"]:
+                            print(f"  Auto-launch installers: {yes_no(bool(state['run_installers']))}")
+                        print(f"  Register in Lutris: {yes_no(bool(state['register_lutris']))}")
                     ok = prompt_yes_no(msg(lang, "confirm_prompt"), default=True, lang=lang, allow_zero_cancel=True)
                     if not ok:
                         raise _Cancelled()
