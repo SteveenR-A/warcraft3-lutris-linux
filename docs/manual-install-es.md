@@ -1,8 +1,8 @@
 # Guía de Instalación Manual (Español): Warcraft III + W3Champions en Lutris
 
-Esta guía explica cómo instalar **Warcraft III Reforged** en Linux usando **Lutris**:
-- **Escenario 1:** Solo Warcraft III normal (Battle.net).
-- **Escenario 2:** Warcraft III normal + W3Champions `1.6.27+` **compartiendo una sola carpeta del juego (~33 GiB)** mediante enlace simbólico.
+Esta guía explica cómo instalar **Warcraft III Reforged** y **W3Champions `1.6.27+`** en Linux usando **Lutris**:
+- **Opción A (Más simple — Prefijo único):** Solo `GE-Proton11-7-W3C-2` (`w3champions-ge/prefix`) para W3Champions + Battle.net (y también WC3 normal si el menú `BlizzardBrowser.exe` carga sin problemas en tu GPU/driver).
+- **Opción B (Dual-prefix, 1 sola carpeta del juego):** `soda-11.0-10-wc3-certfix` para Warcraft III normal (evita el bloqueo en la puerta del león en portátiles híbridos / Wayland) + `GE-Proton11-7-W3C-2` para W3Champions, compartiendo **una única carpeta `Warcraft III` (~33 GiB)** mediante enlace simbólico.
 
 ---
 
@@ -11,6 +11,7 @@ Esta guía explica cómo instalar **Warcraft III Reforged** en Linux usando **Lu
 1. **Lutris** (`lutris`) instalado junto con soporte Wine/DXVK/VKD3D-Proton.
 2. **`umu-launcher`** (`umu-run`) instalado en el sistema (necesario para que Lutris ejecute `GE-Proton11-7-W3C-2`).
 3. **Drivers Vulkan completos** (32 y 64 bits). En portátiles con GPU híbrida (Intel/AMD + NVIDIA), **deja visibles ambos ICD Vulkan** para poder repartir launchers en iGPU y juego en dGPU.
+4. *(Recomendado)* Kernel 6.14+ con `/dev/ntsync` activo para mejor rendimiento de sincronización Wine/Proton.
 
 > **Importante:** Cierra Lutris antes de copiar o modificar archivos en `~/.local/share/lutris/`.
 
@@ -18,23 +19,41 @@ Esta guía explica cómo instalar **Warcraft III Reforged** en Linux usando **Lu
 
 ## 2. Descarga y preparación de runners
 
-Supongamos una carpeta base (expórtala para usarla en todos los pasos; puedes cambiarla por `/mnt/Games/...`):
+Exporta una carpeta base para reutilizarla en todos los pasos (ajústala a tu ruta preferida, p. ej. `/mnt/Games/...`):
 ```bash
 export BASE="${BASE:-$HOME/Games/warcraft-lutris}"
+mkdir -p "$BASE/runners" "$BASE/downloads" ~/.local/share/lutris/runners/wine
 ```
 
-### A) Para Warcraft III normal: `soda-11.0-10-wc3-certfix`
+### A) Para W3Champions `1.6.27+`: `GE-Proton11-7-W3C-2` (Obligatorio para W3Champions)
 
-1. Descarga `soda-11.0-10-x86_64.tar.xz` desde Bottles:
+Compilado por [`davex32/proton-ge-w3c`](https://github.com/davex32/proton-ge-w3c). Incluye los parches para `IsProcessInJob` (`E3000`), `.mrdata` solo lectura (`E1019`), `W3C_SHARED_QUERY=1` (stutter de `VirtualQueryEx`), sockets UDP de FLO (`IPV6_V6ONLY`/`IP_ECN`) y stacks 64 bits top-down (evita ventana congelada).
+
+```bash
+curl -L -o "$BASE/downloads/SHA256SUMS" \
+  https://github.com/davex32/proton-ge-w3c/releases/download/GE-Proton11-7-W3C-2/SHA256SUMS
+curl -L -o "$BASE/downloads/GE-Proton11-7-W3C.tar.gz" \
+  https://github.com/davex32/proton-ge-w3c/releases/download/GE-Proton11-7-W3C-2/GE-Proton11-7-W3C.tar.gz
+(cd "$BASE/downloads" && sha256sum -c SHA256SUMS --ignore-missing)
+tar -xzf "$BASE/downloads/GE-Proton11-7-W3C.tar.gz" -C "$BASE/runners"
+mv "$BASE/runners/GE-Proton11-7-W3C" "$BASE/runners/GE-Proton11-7-W3C-2"
+ln -sfn "$BASE/runners/GE-Proton11-7-W3C-2" \
+  ~/.local/share/lutris/runners/wine/GE-Proton11-7-W3C-2
+```
+
+### B) Opcional — Runner Soda para Warcraft III normal: `soda-11.0-10-wc3-certfix`
+
+Solo necesario si quieres ejecutar Warcraft III normal en un prefijo Soda dedicado (por ejemplo, si `BlizzardBrowser.exe` se queda en la puerta del león bajo Proton).
+
+1. Descarga y extrae `soda-11.0-10`:
    ```bash
-   mkdir -p "$BASE/runners" "$BASE/downloads"
    curl -L -o "$BASE/downloads/soda-11.0-10-x86_64.tar.xz" \
      https://github.com/bottlesdevs/wine/releases/download/soda-11.0-10/soda-11.0-10-x86_64.tar.xz
    tar -xf "$BASE/downloads/soda-11.0-10-x86_64.tar.xz" -C "$BASE/runners"
    mv "$BASE/runners/soda-11.0-10" "$BASE/runners/soda-11.0-10-wc3-certfix"
    ```
-2. **Aplica el parche de 1 byte en `crypt32.dll` (evita «Please check your VPN»):**  
-   Warcraft III usa una estructura `CERT_CHAIN_ENGINE_CONFIG` de 88 bytes en `CertCreateCertificateChainEngine`; `soda-11.0-10` sin parchear la rechaza con `E_INVALIDARG`.
+2. **Aplica el parche verificado de 1 byte en `crypt32.dll` (evita «Please check your VPN»):**  
+   Warcraft III pasa una estructura `CERT_CHAIN_ENGINE_CONFIG` de 88 bytes a `CertCreateCertificateChainEngine`; `soda-11.0-10` sin parchear la rechaza con `E_INVALIDARG`.
    ```bash
    BASE="$BASE" python3 - <<'PY'
    import hashlib, os, pathlib, shutil
@@ -50,36 +69,17 @@ export BASE="${BASE:-$HOME/Games/warcraft-lutris}"
    print("crypt32.dll patched OK")
    PY
    ```
-   *(Aplica este parche antes de inicializar el prefijo; si ya existía un prefijo previo, verifica también que `drive_c/windows/system32/crypt32.dll` dentro del prefijo tenga ese mismo SHA-256).*
 3. Enlaza el runner en Lutris:
    ```bash
-   mkdir -p ~/.local/share/lutris/runners/wine
    ln -sfn "$BASE/runners/soda-11.0-10-wc3-certfix" \
      ~/.local/share/lutris/runners/wine/soda-11.0-10-wc3-certfix
-   ```
-
-### B) Para W3Champions `1.6.27+`: `GE-Proton11-7-W3C-2`
-
-W3Champions `1.6.27+` lanza Warcraft III mediante Battle.net y adopta el proceso (`IsProcessInJob`). Wine/Soda sin este parche falla con `E3000`.
-
-1. Descarga, verifica SHA-256 y renombra el directorio extraído (`GE-Proton11-7-W3C` -> `GE-Proton11-7-W3C-2`) desde `davex32/proton-ge-w3c`:
-   ```bash
-   curl -L -o "$BASE/downloads/SHA256SUMS" \
-     https://github.com/davex32/proton-ge-w3c/releases/download/GE-Proton11-7-W3C-2/SHA256SUMS
-   curl -L -o "$BASE/downloads/GE-Proton11-7-W3C.tar.gz" \
-     https://github.com/davex32/proton-ge-w3c/releases/download/GE-Proton11-7-W3C-2/GE-Proton11-7-W3C.tar.gz
-   (cd "$BASE/downloads" && sha256sum -c SHA256SUMS --ignore-missing)
-   tar -xzf "$BASE/downloads/GE-Proton11-7-W3C.tar.gz" -C "$BASE/runners"
-   mv "$BASE/runners/GE-Proton11-7-W3C" "$BASE/runners/GE-Proton11-7-W3C-2"
-   ln -sfn "$BASE/runners/GE-Proton11-7-W3C-2" \
-     ~/.local/share/lutris/runners/wine/GE-Proton11-7-W3C-2
    ```
 
 ---
 
 ## 3. Configuración común en el registro Wine (`user.reg`)
 
-En **ambos** prefijos (`warcraft-soda/prefix/user.reg` y `w3champions-ge/prefix/user.reg`):
+En tu(s) prefijo(s) (`w3champions-ge/prefix/user.reg`, y `warcraft-soda/prefix/user.reg` si usas dual-prefix):
 ```ini
 [Software\\Wine\\AppDefaults\\BlizzardBrowser.exe]
 "Version"="win10"
@@ -87,97 +87,81 @@ En **ambos** prefijos (`warcraft-soda/prefix/user.reg` y `w3champions-ge/prefix/
 [Software\\Wine\\AppDefaults\\msedgewebview2.exe]
 "Version"="win7"
 ```
-- `BlizzardBrowser.exe = win10`: evita fallos del proceso GPU al dibujar la interfaz de Warcraft III bajo Soda.
-- `msedgewebview2.exe = win7`: mejora la compatibilidad de WebView2 en los launchers.
+- Mantén la versión por defecto de Windows del prefijo en **`win10`** (si se cambia a `win11`, W3Champions muestra una pantalla blanca).
+- `msedgewebview2.exe = win7` es **obligatorio** para que la UI Tauri/WebView2 renderice correctamente.
 - Además, en opciones de Wine de Lutris: `locationapi = d` (deshabilitada).
 
 ---
 
-## 4. Inicialización de prefijos, Battle.net y Warcraft III (Modo normal)
-
-1. **Inicializa el prefijo Soda y descarga los instaladores** (si partes desde cero):
-   ```bash
-   mkdir -p "$BASE/warcraft-soda/prefix"
-   WINEPREFIX="$BASE/warcraft-soda/prefix" WINEDLLOVERRIDES="mscoree,mshtml=" \
-     "$BASE/runners/soda-11.0-10-wc3-certfix/bin/wine" wineboot -u
-   curl -L -o "$BASE/downloads/Battle.net-Setup.exe" \
-     "https://downloader.battle.net/download/getInstallerForGame?os=win&gameProgram=BATTLENET_APP&version=Live"
-   WINEPREFIX="$BASE/warcraft-soda/prefix" \
-     "$BASE/runners/soda-11.0-10-wc3-certfix/bin/wine" "$BASE/downloads/Battle.net-Setup.exe"
-   ```
-   *(Tras inicializar el prefijo, añade las reglas `user.reg` de la sección 3).*
-2. Crea en Lutris (o mediante `./install.sh`) la entrada **`Battle.net (W3C Lutris)`** apuntando a:
-   - Runner: `soda-11.0-10-wc3-certfix`
-   - Prefijo: `$BASE/warcraft-soda/prefix`
-   - Ejecutable: `.../drive_c/Program Files (x86)/Battle.net/Battle.net.exe`
-   - DXVK y VKD3D-Proton activados con rutas explícitas (o déjalos que Lutris los gestione); `esync=false`, `fsync=false`, `WINENTSYNC=1`, `WINE_SIMULATE_WRITECOPY=1`, `__GLX_VENDOR_LIBRARY_NAME=mesa`.
-3. Inicia sesión en Battle.net e instala Warcraft III en `C:\Program Files (x86)\Warcraft III`.
-4. Crea la segunda entrada **`Warcraft III (Lutris)`** con el mismo ejecutable y prefijo, agregando argumento:
-   ```text
-   --exec="launch W3"
-   ```
-5. Prueba abrir **`Warcraft III (Lutris)`** hasta ver el menú principal completo.
-
----
-
-## 5. Configuración de W3Champions sin duplicar los ~33 GiB del juego
-
-**Regla de oro:** nunca ejecutes Soda y Proton sobre el mismo `prefix/`. En su lugar, usa un segundo prefijo ligero (`~4 GiB`) exclusivamente para `GE-Proton11-7-W3C-2`, compartiendo por symlink la carpeta del juego:
+## 4. Configuración del prefijo W3Champions (`GE-Proton11-7-W3C-2`)
 
 1. **Inicializa el prefijo GE con `umu-run`** (crea `system.reg`, `wscript.exe` y el perfil `steamuser`):
    ```bash
    mkdir -p "$BASE/w3champions-ge/prefix"
    WINEPREFIX="$BASE/w3champions-ge/prefix" PROTONPATH="$BASE/runners/GE-Proton11-7-W3C-2" \
-     PROTON_NO_NTSYNC=0 WINENTSYNC=1 GAMEID=umu-default umu-run wineboot -u
+     PROTON_NO_NTSYNC=0 WINENTSYNC=1 WINE_SIMULATE_WRITECOPY=1 GAMEID=umu-default \
+     umu-run wineboot -u
    ```
-2. **Enlaza `Warcraft III` sin duplicar espacio:**
+   *(Añade ahora las reglas `user.reg` de la sección 3).*
+2. **Unifica `steamuser` y `$USER` dentro de `drive_c/users/`:**
+   - En prefijos Proton nuevos, `steamuser` es la carpeta real: crea `$USER -> steamuser`.
+   - En prefijos Wine clonados donde `$USER` es la carpeta real: crea `steamuser -> $USER`.
    ```bash
-   mkdir -p "$BASE/warcraft-soda/prefix/drive_c/Program Files (x86)/Warcraft III"
+   ln -sfn steamuser "$BASE/w3champions-ge/prefix/drive_c/users/$USER"
+   ```
+3. *(Opcional — solo si reutilizas una carpeta `Warcraft III` existente o prefijo Soda)* **Enlaza `Warcraft III` por symlink** sin duplicar ~33 GiB:
+   ```bash
    mkdir -p "$BASE/w3champions-ge/prefix/drive_c/Program Files (x86)"
    ln -sfn "$BASE/warcraft-soda/prefix/drive_c/Program Files (x86)/Warcraft III" \
      "$BASE/w3champions-ge/prefix/drive_c/Program Files (x86)/Warcraft III"
    ```
-3. **Unifica `steamuser` y `$USER` dentro de `drive_c/users/`:**
-   - Si inicializaste un prefijo Proton nuevo, `steamuser` ya es la carpeta real: crea `$USER -> steamuser`.
-   - Si clonaste un prefijo Wine previo donde `$USER` es la carpeta real: crea `steamuser -> $USER`.
+   **Nunca mezcles Soda y Proton sobre el mismo directorio `prefix/`** — comparte únicamente la carpeta `Warcraft III`.
+4. **Descarga e instala Microsoft Edge WebView2 Runtime (OBLIGATORIO), Battle.net y W3Champions 1.6.x MSI:**
    ```bash
-   ln -sfn steamuser "$BASE/w3champions-ge/prefix/drive_c/users/$USER"
+   curl -L -o "$BASE/downloads/MicrosoftEdgeWebView2RuntimeInstallerX64.exe" \
+     "https://go.microsoft.com/fwlink/p/?LinkId=2124701"
+   curl -L -o "$BASE/downloads/Battle.net-Setup.exe" \
+     "https://downloader.battle.net/download/getInstallerForGame?os=win&gameProgram=BATTLENET_APP&version=Live"
+   curl -L -o "$BASE/downloads/W3Champions_latest_x64_en-US.msi" \
+     "https://update-service.w3champions.com/api/launcher-e"
+
+   export UMU_ENV="WINEPREFIX=$BASE/w3champions-ge/prefix PROTONPATH=$BASE/runners/GE-Proton11-7-W3C-2 PROTON_NO_NTSYNC=0 WINENTSYNC=1 WINE_SIMULATE_WRITECOPY=1 GAMEID=umu-default"
+   env $UMU_ENV umu-run "$BASE/downloads/MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
+   env $UMU_ENV umu-run "$BASE/downloads/Battle.net-Setup.exe"
+   env $UMU_ENV umu-run msiexec /i "$BASE/downloads/W3Champions_latest_x64_en-US.msi"
    ```
-4. **Instala Battle.net y `w3champions-Setup-1.5.6.exe` dentro de `$BASE/w3champions-ge/prefix`:**
-   ```bash
-   curl -L -o "$BASE/downloads/w3champions-Setup-1.5.6.exe" \
-     https://github.com/w3champions/launcher/releases/download/v1.5.6/w3champions-Setup-1.5.6.exe
-   WINEPREFIX="$BASE/w3champions-ge/prefix" PROTONPATH="$BASE/runners/GE-Proton11-7-W3C-2" \
-     umu-run "$BASE/downloads/Battle.net-Setup.exe"
-   WINEPREFIX="$BASE/w3champions-ge/prefix" PROTONPATH="$BASE/runners/GE-Proton11-7-W3C-2" \
-     umu-run "$BASE/downloads/w3champions-Setup-1.5.6.exe"
-   ```
-   Inicia sesión en Battle.net dentro de este prefijo.
-5. **Ajusta `Battle.net.config`** en `$BASE/w3champions-ge/prefix/drive_c/users/steamuser/AppData/Roaming/Battle.net/Battle.net.config` (o el perfil activo enlazado):
-   - Asegúrate de tener `"GameLaunchWindowBehavior": "0"` dentro de `"Client"` (mantiene Battle.net abierto en segundo plano para que W3Champions reciba el handoff).
-6. **Lanzador silencioso sin consola `cmd.exe`:**
-   Copia [templates/w3champions-lutris.cmd](../templates/w3champions-lutris.cmd) y [templates/w3champions-launch.vbs](../templates/w3champions-launch.vbs) con saltos CRLF a `drive_c/` del prefijo GE.
-7. **Opciones de Lutris para `W3Champions (GE-W3C)`:**
+5. **Inicia sesión en Battle.net dentro del prefijo GE e instala o localiza Warcraft III:**
+   - Instalación limpia: instala Warcraft III en `C:\Program Files (x86)\Warcraft III`.
+   - Instalación enlazada por symlink: pulsa **"Buscar el juego" ("Locate the game")** en Warcraft III y elige `C:\Program Files (x86)\Warcraft III`. Esto registra `HKLM\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Warcraft III` y `product.db` para que `tauri_plugin_flo` encuentre el juego sin re-descargar los ~33 GiB.
+6. **Mantén Battle.net abierto para el handoff (`Battle.net.config`):**  
+   En `$BASE/w3champions-ge/prefix/drive_c/users/steamuser/AppData/Roaming/Battle.net/Battle.net.config`, asegura `"Client": { "GameLaunchWindowBehavior": "0" }`.
+7. **Lanzador silencioso sin consola `cmd.exe`:**  
+   Copia [templates/w3champions-lutris.cmd](../templates/w3champions-lutris.cmd) y [templates/w3champions-launch.vbs](../templates/w3champions-launch.vbs) con saltos **CRLF** a `$BASE/w3champions-ge/prefix/drive_c/`.
+8. **Entradas de Lutris (`W3Champions (GE-W3C)` y `Battle.net (GE-W3C)`):**
    - Runner: `GE-Proton11-7-W3C-2`
-   - Ejecutable: `drive_c/windows/system32/wscript.exe`
-   - Argumentos: `//B //Nologo "C:\w3champions-launch.vbs"`
-   - Variables de entorno:
-     - `PROTON_NO_NTSYNC=0`
-     - `WINENTSYNC=1`
-     - `W3C_SHARED_QUERY=1`
-     - `WINE_SIMULATE_WRITECOPY=1`
-     - `__GLX_VENDOR_LIBRARY_NAME=mesa`
-     - `DXVK_CONFIG_FILE=$BASE/dxvk-hybrid-gpu.conf` *(si tienes GPU híbrida)*
-   - **No** fijes `dxvk_version`, `vkd3d_version` ni `Desktop: true` en entradas Proton (Lutris/Proton los gestionan internamente).
+   - W3Champions: Ejecutable `drive_c/windows/system32/wscript.exe`, Argumentos `//B //Nologo "C:\w3champions-launch.vbs"`
+   - Battle.net auxiliar: Ejecutable `drive_c/Program Files (x86)/Battle.net/Battle.net.exe`
+   - Variables: `PROTON_NO_NTSYNC=0`, `WINENTSYNC=1`, `W3C_SHARED_QUERY=1`, `WINE_SIMULATE_WRITECOPY=1` (añade `DXVK_CONFIG_FILE` y `__GLX_VENDOR_LIBRARY_NAME=mesa` **solo** en portátiles con GPU híbrida Intel/AMD + NVIDIA; **no** pongas `__GLX_VENDOR_LIBRARY_NAME=mesa` en escritorios con solo NVIDIA).
+   - **No** fijes `dxvk_version`, `vkd3d_version` ni `Desktop: true` en entradas Proton.
 
 ---
 
-## 6. GPU híbrida (Intel/AMD + NVIDIA)
+## 5. Opcional — Prefijo Soda separado para Warcraft III normal
 
-Si tienes gráficos integrados + GPU dedicada, usa [templates/dxvk-hybrid-gpu.conf.tmpl](../templates/dxvk-hybrid-gpu.conf.tmpl) reemplazando `{igpu_filter}` (ej. `Intel`) y `{dgpu_filter}` (ej. `NVIDIA`), y apunta `DXVK_CONFIG_FILE` a ese archivo. No ocultes Vulkan drivers con variables globales tipo `NVIDIA_only`.
+Si el menú principal de Warcraft III normal se queda en la puerta del león bajo Proton:
+```bash
+mkdir -p "$BASE/warcraft-soda/prefix"
+WINEPREFIX="$BASE/warcraft-soda/prefix" WINEDLLOVERRIDES="mscoree,mshtml=" \
+  "$BASE/runners/soda-11.0-10-wc3-certfix/bin/wine" wineboot -u
+WINEPREFIX="$BASE/warcraft-soda/prefix" \
+  "$BASE/runners/soda-11.0-10-wc3-certfix/bin/wine" "$BASE/downloads/Battle.net-Setup.exe"
+```
+Añade `BlizzardBrowser.exe = win10` en `user.reg`, registra **`Battle.net (W3C Lutris)`** y **`Warcraft III (Lutris)`** (`--exec="launch W3"`) con `soda-11.0-10-wc3-certfix`, DXVK/VKD3D activados, `overrides: {locationapi: d}`, `WINENTSYNC=1`, `WINE_SIMULATE_WRITECOPY=1`.
 
 ---
 
-## 7. Wayland / Hyprland (opcional)
+## 6. GPU híbrida, Hyprland y Diagnóstico
 
-Para evitar ventanas maximizadas forzadas, pérdida de foco de teclado al cambiar de workspace o atenuación (`dim_inactive`) sobre el juego, añade las reglas de [templates/hyprland-rules.lua](../templates/hyprland-rules.lua) (config Lua) o [templates/hyprland-rules.conf](../templates/hyprland-rules.conf) (`hyprland.conf`). Ambas respetan el workspace actual donde te encuentres.
+- Ejecuta `python3 wc3_lutris.py --doctor` en cualquier momento para verificar en modo solo lectura los runners, WebView2, `Battle.net.config`, claves del registro FLO y YAMLs de Lutris.
+- Plantilla DXVK GPU híbrida: [templates/dxvk-hybrid-gpu.conf.tmpl](../templates/dxvk-hybrid-gpu.conf.tmpl)
+- Reglas Hyprland (Lua y `.conf`): [templates/hyprland-rules.lua](../templates/hyprland-rules.lua), [templates/hyprland-rules.conf](../templates/hyprland-rules.conf)

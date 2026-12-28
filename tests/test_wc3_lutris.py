@@ -7,6 +7,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
@@ -130,13 +131,91 @@ class TestWc3Lutris(unittest.TestCase):
             w3c_yml = (lutris_dir / "games" / "w3champions-ge-lutris.yml").read_text(encoding="utf-8")
             self.assertIn("GE-Proton11-7-W3C-2", w3c_yml)
             self.assertIn("wscript.exe", w3c_yml)
+            self.assertIn("__GLX_VENDOR_LIBRARY_NAME: mesa", w3c_yml)
             self.assertNotIn("dxvk_version", w3c_yml)
             self.assertNotIn("vkd3d_version", w3c_yml)
+
+            ge_bnet_yml = (lutris_dir / "games" / "battlenet-ge-w3c-lutris.yml").read_text(encoding="utf-8")
+            self.assertIn("GE-Proton11-7-W3C-2", ge_bnet_yml)
+            self.assertIn("Battle.net.exe", ge_bnet_yml)
+            self.assertNotIn("dxvk_version", ge_bnet_yml)
+            self.assertNotIn("vkd3d_version", ge_bnet_yml)
 
             conn = sqlite3.connect(lutris_dir / "pga.db")
             slugs = sorted(r[0] for r in conn.execute("SELECT slug FROM games").fetchall())
             conn.close()
-            self.assertEqual(slugs, ["battlenet-w3c-lutris", "w3champions-ge-lutris", "warcraft-iii-lutris"])
+            self.assertEqual(
+                slugs,
+                ["battlenet-ge-w3c-lutris", "battlenet-w3c-lutris", "w3champions-ge-lutris", "warcraft-iii-lutris"],
+            )
+
+    def test_w3c_only_standalone_does_not_create_dangling_symlink(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            base_dir = root / "base"
+            lutris_dir = root / "lutris"
+            plan = wc3_lutris.InstallPlan(
+                lang="en",
+                mode="w3c-only",
+                base_dir=base_dir,
+                lutris_dir=lutris_dir,
+                existing_wc3_dir=None,
+                hybrid_gpu=False,
+                igpu_filter="Intel",
+                dgpu_filter="NVIDIA",
+                silent_vbs=True,
+                download_runners=False,
+                download_installers=False,
+                init_prefixes=False,
+                register_lutris=True,
+                dxvk_path=None,
+                vkd3d_path=None,
+                dry_run=False,
+            )
+            with mock.patch.object(wc3_lutris, "is_lutris_running", return_value=False):
+                wc3_lutris.execute_plan(plan)
+
+            wc3_path = base_dir / "w3champions-ge/prefix/drive_c/Program Files (x86)/Warcraft III"
+            self.assertFalse(wc3_path.is_symlink())
+            self.assertFalse((base_dir / "warcraft-soda").exists())
+
+            w3c_yml = (lutris_dir / "games" / "w3champions-ge-lutris.yml").read_text(encoding="utf-8")
+            self.assertNotIn("__GLX_VENDOR_LIBRARY_NAME", w3c_yml)
+            self.assertNotIn("DXVK_CONFIG_FILE", w3c_yml)
+
+            conn = sqlite3.connect(lutris_dir / "pga.db")
+            slugs = sorted(r[0] for r in conn.execute("SELECT slug FROM games").fetchall())
+            conn.close()
+            self.assertEqual(slugs, ["battlenet-ge-w3c-lutris", "w3champions-ge-lutris"])
+
+    def test_prepare_installers_uses_official_msi_and_webview2(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            plan = wc3_lutris.InstallPlan(
+                lang="en",
+                mode="w3c-only",
+                base_dir=root / "base",
+                lutris_dir=root / "lutris",
+                existing_wc3_dir=None,
+                hybrid_gpu=False,
+                igpu_filter="Intel",
+                dgpu_filter="NVIDIA",
+                silent_vbs=True,
+                download_runners=False,
+                download_installers=True,
+                init_prefixes=False,
+                register_lutris=False,
+                dxvk_path=None,
+                vkd3d_path=None,
+                dry_run=True,
+            )
+            with mock.patch.object(wc3_lutris, "download_file") as dl:
+                bnet, wv2, w3c = wc3_lutris.prepare_installers(plan)
+            self.assertEqual(bnet.name, "Battle.net-Setup.exe")
+            self.assertEqual(wv2.name, wc3_lutris.WEBVIEW2_SETUP_NAME)
+            self.assertEqual(w3c.name, wc3_lutris.W3C_SETUP_NAME)
+            urls = [call.args[0] for call in dl.call_args_list]
+            self.assertEqual(urls, [wc3_lutris.BATTLENET_SETUP_URL, wc3_lutris.WEBVIEW2_SETUP_URL, wc3_lutris.W3C_SETUP_URL])
 
     def test_parse_sha256sums_and_certfix_guard(self) -> None:
         sums = wc3_lutris.parse_sha256sums("deadbeef  GE-Proton11-7-W3C.tar.gz\n")
@@ -232,17 +311,51 @@ class TestWc3Lutris(unittest.TestCase):
             self.assertEqual(hashlib.sha256(prefix_dll.read_bytes()).hexdigest(), after_sha)
             self.assertTrue(prefix_dll.with_suffix(".dll.before-certfix").exists())
 
+    def test_doctor_flags_missing_webview2_flo_registry_and_win11(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            base_dir = root / "base"
+            lutris_dir = root / "lutris"
+            ge_prefix = base_dir / "w3champions-ge" / "prefix"
+            (ge_prefix / "drive_c/users/steamuser/AppData/Roaming/Battle.net").mkdir(parents=True)
+            (ge_prefix / "system.reg").write_text("WINE REGISTRY Version 2\n", encoding="utf-8")
+            (ge_prefix / "user.reg").write_text(
+                'WINE REGISTRY Version 2\n\n[Software\\\\Wine] 1\n"Version"="win11"\n',
+                encoding="utf-8",
+            )
+            (ge_prefix / "drive_c/users/steamuser/AppData/Roaming/Battle.net/Battle.net.config").write_text(
+                json.dumps({"Client": {"GameLaunchWindowBehavior": "2"}}),
+                encoding="utf-8",
+            )
+
+            buf = io.StringIO()
+            with (
+                mock.patch.object(wc3_lutris.shutil, "which", return_value="/usr/bin/fake"),
+                redirect_stdout(buf),
+            ):
+                rc = wc3_lutris.run_doctor(base_dir, lutris_dir, drm_root=root / "no-drm")
+            out = buf.getvalue()
+            self.assertEqual(rc, 1)
+            self.assertIn("win11 causes a white screen", out)
+            self.assertIn("WebView2 Runtime: NOT installed", out)
+            self.assertIn("tauri_plugin_flo::platform", out)
+            self.assertIn("GameLaunchWindowBehavior", out)
+
     def test_cli_flags_defaults_and_overrides(self) -> None:
         parser = wc3_lutris.build_arg_parser()
         args_default = parser.parse_args(["--non-interactive"])
         plan_default = wc3_lutris.plan_from_args(args_default)
         self.assertTrue(plan_default.init_prefixes)
         self.assertFalse(plan_default.download_installers)
+        self.assertFalse(plan_default.run_installers)
 
-        args_custom = parser.parse_args(["--non-interactive", "--no-init-prefixes", "--download-installers"])
+        args_custom = parser.parse_args(
+            ["--non-interactive", "--no-init-prefixes", "--download-installers", "--run-installers"]
+        )
         plan_custom = wc3_lutris.plan_from_args(args_custom)
         self.assertFalse(plan_custom.init_prefixes)
         self.assertTrue(plan_custom.download_installers)
+        self.assertTrue(plan_custom.run_installers)
 
 
 if __name__ == "__main__":

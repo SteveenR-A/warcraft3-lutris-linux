@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Interactive and CLI installer for Warcraft III and W3Champions on Linux via Lutris."""
+"""Interactive and CLI installer & diagnostic tool for Warcraft III and W3Champions on Linux via Lutris."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import pathlib
+import platform
 import re
 import shutil
 import sqlite3
@@ -49,9 +50,10 @@ GE_W3C_SHA256SUMS_URL = (
 BATTLENET_SETUP_URL = (
     "https://downloader.battle.net/download/getInstallerForGame?os=win&gameProgram=BATTLENET_APP&version=Live"
 )
-W3C_SETUP_URL = (
-    "https://github.com/w3champions/launcher/releases/download/v1.5.6/w3champions-Setup-1.5.6.exe"
-)
+WEBVIEW2_SETUP_URL = "https://go.microsoft.com/fwlink/p/?LinkId=2124701"
+WEBVIEW2_SETUP_NAME = "MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
+W3C_SETUP_URL = "https://update-service.w3champions.com/api/launcher-e"
+W3C_SETUP_NAME = "W3Champions_latest_x64_en-US.msi"
 
 VENDOR_FILTER_MAP = {
     "0x8086": "Intel",
@@ -62,13 +64,20 @@ VENDOR_FILTER_MAP = {
 MESSAGES = {
     "es": {
         "banner": "=== Instalador / Configurador de Warcraft III y W3Champions en Lutris ===",
-        "choose_mode": "Modo de instalación:\n  1) Warcraft III normal + W3Champions (recomendado, 1 sola carpeta de juego por symlink)\n  2) Solo Warcraft III normal (Soda con parche certfix)\n  3) Solo W3Champions (GE-Proton11-7-W3C-2 usando un Warcraft III ya instalado)\nElige [1]: ",
+        "choose_mode": (
+            "Modo de instalación:\n"
+            "  1) Warcraft III normal (Soda) + W3Champions (GE-Proton11-7-W3C-2), 1 sola carpeta de juego por symlink [recomendado si el menú normal falla en Proton]\n"
+            "  2) Solo W3Champions / prefijo único GE-Proton11-7-W3C-2 (independiente o enlazado a un Warcraft III existente)\n"
+            "  3) Solo Warcraft III normal (Soda con parche certfix, sin W3Champions)\n"
+            "Elige [1]: "
+        ),
         "ask_base_dir": "Carpeta base donde guardar prefijos, runners y config",
         "ask_existing_wc3": "Ruta a carpeta 'Warcraft III' existente (vacío si la vas a instalar dentro del prefijo)",
         "ask_hybrid": "¿Usar split de GPU híbrida DXVK (iGPU={igpu} para launchers, dGPU={dgpu} para el juego)? [S/n]: ",
         "ask_silent": "¿Usar lanzador silencioso con wscript.exe (.vbs) para evitar consola cmd.exe en W3Champions? [S/n]: ",
         "ask_download": "¿Descargar/verificar runners desde GitHub si no están presentes? [S/n]: ",
-        "ask_download_installers": "¿Descargar también los instaladores Battle.net-Setup.exe y W3Champions-Setup? [S/n]: ",
+        "ask_download_installers": "¿Descargar también Battle.net-Setup.exe, WebView2 Runtime y W3Champions MSI (1.6.x)? [S/n]: ",
+        "ask_run_installers": "¿Ejecutar automáticamente los instaladores pendientes (WebView2, Battle.net, W3Champions) ahora? [s/N]: ",
         "ask_lutris": "¿Registrar las entradas en Lutris (~/.local/share/lutris)? [S/n]: ",
         "dry_run_note": "[DRY-RUN] Simulación activa: no se modificará ningún archivo.",
         "lutris_running": "ERROR: Lutris está en ejecución. Ciérralo antes de modificar pga.db.",
@@ -76,13 +85,20 @@ MESSAGES = {
     },
     "en": {
         "banner": "=== Warcraft III & W3Champions Lutris Installer / Configurator ===",
-        "choose_mode": "Install mode:\n  1) Normal Warcraft III + W3Champions (recommended, single shared game dir via symlink)\n  2) Normal Warcraft III only (Soda with certfix patch)\n  3) W3Champions only (GE-Proton11-7-W3C-2 linked to an existing Warcraft III dir)\nSelect [1]: ",
+        "choose_mode": (
+            "Install mode:\n"
+            "  1) Normal Warcraft III (Soda) + W3Champions (GE-Proton11-7-W3C-2), single shared game dir via symlink [recommended if normal WC3 menu hangs on Proton]\n"
+            "  2) W3Champions / single GE-Proton11-7-W3C-2 prefix (standalone or symlinked to an existing Warcraft III dir)\n"
+            "  3) Normal Warcraft III only (Soda with certfix patch, no W3Champions)\n"
+            "Select [1]: "
+        ),
         "ask_base_dir": "Base directory for prefixes, runners, and config",
         "ask_existing_wc3": "Path to existing 'Warcraft III' folder (leave empty if installing fresh inside prefix)",
         "ask_hybrid": "Enable DXVK hybrid GPU split (iGPU={igpu} for launchers, dGPU={dgpu} for game)? [Y/n]: ",
         "ask_silent": "Use silent wscript.exe (.vbs) launcher to hide cmd.exe console for W3Champions? [Y/n]: ",
         "ask_download": "Download/verify runners from GitHub if missing? [Y/n]: ",
-        "ask_download_installers": "Also download Battle.net-Setup.exe and W3Champions-Setup installers? [Y/n]: ",
+        "ask_download_installers": "Also download Battle.net-Setup.exe, WebView2 Runtime, and W3Champions MSI (1.6.x)? [Y/n]: ",
+        "ask_run_installers": "Automatically launch pending Windows installers (WebView2, Battle.net, W3Champions) now? [y/N]: ",
         "ask_lutris": "Register entries in Lutris (~/.local/share/lutris)? [Y/n]: ",
         "dry_run_note": "[DRY-RUN] Simulation mode: no files will be modified.",
         "lutris_running": "ERROR: Lutris is currently running. Close Lutris before updating pga.db.",
@@ -109,6 +125,7 @@ class InstallPlan:
     dxvk_path: str | None
     vkd3d_path: str | None
     dry_run: bool
+    run_installers: bool = False
 
 
 def msg(lang: str, key: str, **kwargs: object) -> str:
@@ -176,7 +193,7 @@ def prompt_interactive(args: argparse.Namespace) -> InstallPlan:
 
     print(msg(lang, "banner"))
     mode_choice = input(msg(lang, "choose_mode")).strip()
-    mode = {"1": "both", "2": "wc3-only", "3": "w3c-only", "": "both"}.get(mode_choice, "both")
+    mode = {"1": "both", "2": "w3c-only", "3": "wc3-only", "": "both"}.get(mode_choice, "both")
 
     default_base = pathlib.Path(args.base_dir or (pathlib.Path.home() / "Games" / "warcraft-lutris"))
     base_raw = input(f"{msg(lang, 'ask_base_dir')} [{default_base}]: ").strip()
@@ -197,6 +214,9 @@ def prompt_interactive(args: argparse.Namespace) -> InstallPlan:
 
     download_runners = prompt_yes_no(msg(lang, "ask_download"), default=True)
     download_installers = prompt_yes_no(msg(lang, "ask_download_installers"), default=True)
+    run_installers = False
+    if download_installers:
+        run_installers = prompt_yes_no(msg(lang, "ask_run_installers"), default=False)
     register_lutris = prompt_yes_no(msg(lang, "ask_lutris"), default=True)
 
     lutris_dir = pathlib.Path(args.lutris_dir).expanduser()
@@ -220,6 +240,7 @@ def prompt_interactive(args: argparse.Namespace) -> InstallPlan:
         dxvk_path=dxvk_path,
         vkd3d_path=vkd3d_path,
         dry_run=args.dry_run,
+        run_installers=run_installers,
     )
 
 
@@ -246,6 +267,7 @@ def plan_from_args(args: argparse.Namespace) -> InstallPlan:
         dxvk_path=args.dxvk_dir or find_latest_lutris_component(lutris_dir, "dxvk"),
         vkd3d_path=args.vkd3d_dir or find_latest_lutris_component(lutris_dir, "vkd3d"),
         dry_run=args.dry_run,
+        run_installers=args.run_installers,
     )
 
 
@@ -266,10 +288,40 @@ def download_file(url: str, dest: pathlib.Path, dry_run: bool = False) -> None:
         return
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
-    req = urllib.request.Request(url, headers={"User-Agent": "warcraft3-lutris-linux/1.0"})
-    with urllib.request.urlopen(req, timeout=120) as resp, tmp.open("wb") as out:
-        shutil.copyfileobj(resp, out)
-    tmp.replace(dest)
+    req = urllib.request.Request(url, headers={"User-Agent": "warcraft3-lutris-linux/1.1"})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp, tmp.open("wb") as out:
+            total_header = resp.headers.get("Content-Length")
+            total = int(total_header) if total_header and total_header.isdigit() else 0
+            downloaded = 0
+            last_pct = -10
+            last_mb = 0
+            print(f"Downloading {dest.name}...")
+            while True:
+                chunk = resp.read(256 * 1024)
+                if not chunk:
+                    break
+                out.write(chunk)
+                downloaded += len(chunk)
+                if total > 0:
+                    pct = int(downloaded * 100 / total)
+                    if pct >= last_pct + 10:
+                        last_pct = (pct // 10) * 10
+                        print(
+                            f"  {dest.name}: {pct}% ({downloaded / (1024 * 1024):.1f} / {total / (1024 * 1024):.1f} MiB)",
+                            flush=True,
+                        )
+                else:
+                    mb = downloaded // (20 * 1024 * 1024)
+                    if mb > last_mb:
+                        last_mb = mb
+                        print(f"  {dest.name}: {downloaded / (1024 * 1024):.1f} MiB", flush=True)
+        tmp.replace(dest)
+        print(f"Saved {dest} ({downloaded / (1024 * 1024):.1f} MiB)")
+    except Exception:
+        if tmp.exists():
+            tmp.unlink()
+        raise
 
 
 def safe_extract_tar(archive: pathlib.Path, dest_dir: pathlib.Path, dry_run: bool = False) -> pathlib.Path:
@@ -325,7 +377,11 @@ def ensure_user_reg_overrides(user_reg_path: pathlib.Path, dry_run: bool = False
         "[Software\\\\Wine\\\\AppDefaults\\\\BlizzardBrowser.exe]": '"Version"="win10"',
         "[Software\\\\Wine\\\\AppDefaults\\\\msedgewebview2.exe]": '"Version"="win7"',
     }
-    existing = user_reg_path.read_text(encoding="utf-8", errors="replace") if user_reg_path.exists() else "WINE REGISTRY Version 2\n"
+    existing = (
+        user_reg_path.read_text(encoding="utf-8", errors="replace")
+        if user_reg_path.exists()
+        else "WINE REGISTRY Version 2\n"
+    )
     lines = existing.splitlines()
 
     updated = False
@@ -429,6 +485,17 @@ def resolve_ge_user_profile(prefix_dir: pathlib.Path, username: str, dry_run: bo
     return steamuser
 
 
+def umu_env_for_prefix(prefix_dir: pathlib.Path, runner_dir: pathlib.Path) -> dict[str, str]:
+    env = os.environ.copy()
+    env["WINEPREFIX"] = str(prefix_dir)
+    env["PROTONPATH"] = str(runner_dir)
+    env["PROTON_NO_NTSYNC"] = "0"
+    env["WINENTSYNC"] = "1"
+    env["WINE_SIMULATE_WRITECOPY"] = "1"
+    env["GAMEID"] = "umu-default"
+    return env
+
+
 def init_wine_prefix(prefix_dir: pathlib.Path, runner_dir: pathlib.Path, is_proton: bool, dry_run: bool = False) -> None:
     """Initialize a fresh Wine or Proton prefix with wineboot -u if system.reg is missing."""
     if (prefix_dir / "system.reg").exists():
@@ -439,20 +506,17 @@ def init_wine_prefix(prefix_dir: pathlib.Path, runner_dir: pathlib.Path, is_prot
         return
 
     prefix_dir.mkdir(parents=True, exist_ok=True)
-    env = os.environ.copy()
-    env["WINEPREFIX"] = str(prefix_dir)
     if is_proton:
         if not shutil.which("umu-run"):
             raise RuntimeError("umu-run is required to initialize the GE-Proton prefix (install umu-launcher).")
-        env["PROTONPATH"] = str(runner_dir)
-        env["PROTON_NO_NTSYNC"] = "0"
-        env["WINENTSYNC"] = "1"
-        env["GAMEID"] = "umu-default"
+        env = umu_env_for_prefix(prefix_dir, runner_dir)
         subprocess.run(["umu-run", "wineboot", "-u"], env=env, check=True)
     else:
+        env = os.environ.copy()
+        env["WINEPREFIX"] = str(prefix_dir)
+        env["WINEDLLOVERRIDES"] = "mscoree,mshtml="
         wine_bin = runner_dir / "bin" / "wine"
         wineserver_bin = runner_dir / "bin" / "wineserver"
-        env["WINEDLLOVERRIDES"] = "mscoree,mshtml="
         subprocess.run([str(wine_bin), "wineboot", "-u"], env=env, check=True)
         if wineserver_bin.exists():
             subprocess.run([str(wineserver_bin), "-w"], env=env, check=False)
@@ -506,14 +570,18 @@ def dump_simple_yaml(data: dict, indent: int = 0) -> str:
     return "\n".join(lines)
 
 
-def build_lutris_entries(plan: InstallPlan, soda_prefix: pathlib.Path, ge_prefix: pathlib.Path, dxvk_conf: pathlib.Path | None) -> list[dict]:
+def build_lutris_entries(
+    plan: InstallPlan,
+    soda_prefix: pathlib.Path,
+    ge_prefix: pathlib.Path,
+    dxvk_conf: pathlib.Path | None,
+) -> list[dict]:
     entries: list[dict] = []
 
     def common_env(is_proton: bool, is_w3c: bool) -> dict[str, str]:
         env = {
             "WINENTSYNC": "1",
             "WINE_SIMULATE_WRITECOPY": "1",
-            "__GLX_VENDOR_LIBRARY_NAME": "mesa",
         }
         if is_proton:
             env["PROTON_NO_NTSYNC"] = "0"
@@ -521,6 +589,9 @@ def build_lutris_entries(plan: InstallPlan, soda_prefix: pathlib.Path, ge_prefix
             env["W3C_SHARED_QUERY"] = "1"
         if dxvk_conf is not None:
             env["DXVK_CONFIG_FILE"] = str(dxvk_conf)
+            # Only steer GLX onto Mesa when routing launchers onto an Intel/AMD iGPU in hybrid mode.
+            if plan.igpu_filter in ("Intel", "AMD"):
+                env["__GLX_VENDOR_LIBRARY_NAME"] = "mesa"
         return env
 
     if plan.mode in ("both", "wc3-only"):
@@ -596,6 +667,18 @@ def build_lutris_entries(plan: InstallPlan, soda_prefix: pathlib.Path, ge_prefix
             exe_rel = "windows/system32/cmd.exe"
             exe_args = '/c "C:\\w3champions-lutris.cmd"'
 
+        ge_wine_cfg: dict[str, object] = {
+            "Desktop": False,
+            "dxvk": True,
+            "dxvk_nvapi": False,
+            "esync": False,
+            "fsync": False,
+            "overrides": {"locationapi": "d"},
+            "show_debug": "-all",
+            "version": GE_W3C_RUNNER_NAME,
+            "vkd3d": True,
+        }
+
         entries.append(
             {
                 "name": "W3Champions (GE-W3C)",
@@ -616,17 +699,31 @@ def build_lutris_entries(plan: InstallPlan, soda_prefix: pathlib.Path, ge_prefix
                         "gamemode": False,
                         "gpu": "",
                     },
-                    "wine": {
-                        "Desktop": False,
-                        "dxvk": True,
-                        "dxvk_nvapi": False,
-                        "esync": False,
-                        "fsync": False,
-                        "overrides": {"locationapi": "d"},
-                        "show_debug": "-all",
-                        "version": GE_W3C_RUNNER_NAME,
-                        "vkd3d": True,
+                    "wine": dict(ge_wine_cfg),
+                },
+            }
+        )
+        entries.append(
+            {
+                "name": "Battle.net (GE-W3C)",
+                "slug": "battlenet-ge-w3c-lutris",
+                "directory": str(ge_prefix),
+                "executable": "Program Files (x86)/Battle.net/Battle.net.exe",
+                "yaml": {
+                    "game": {
+                        "arch": "win64",
+                        "args": "",
+                        "exe": str(ge_prefix / "drive_c/Program Files (x86)/Battle.net/Battle.net.exe"),
+                        "prefix": str(ge_prefix),
+                        "working_dir": str(ge_prefix / "drive_c/Program Files (x86)/Battle.net"),
                     },
+                    "system": {
+                        "disable_runtime": True,
+                        "env": common_env(is_proton=True, is_w3c=True),
+                        "gamemode": False,
+                        "gpu": "",
+                    },
+                    "wine": dict(ge_wine_cfg),
                 },
             }
         )
@@ -754,20 +851,81 @@ def prepare_runners(plan: InstallPlan) -> tuple[pathlib.Path | None, pathlib.Pat
     return soda_runner, ge_runner
 
 
-def prepare_installers(plan: InstallPlan) -> tuple[pathlib.Path | None, pathlib.Path | None]:
+def prepare_installers(plan: InstallPlan) -> tuple[pathlib.Path | None, pathlib.Path | None, pathlib.Path | None]:
     downloads_dir = plan.base_dir / "downloads"
     bnet_installer: pathlib.Path | None = downloads_dir / "Battle.net-Setup.exe"
+    webview2_installer: pathlib.Path | None = (
+        downloads_dir / WEBVIEW2_SETUP_NAME if plan.mode in ("both", "w3c-only") else None
+    )
     w3c_installer: pathlib.Path | None = (
-        downloads_dir / "w3champions-Setup-1.5.6.exe" if plan.mode in ("both", "w3c-only") else None
+        downloads_dir / W3C_SETUP_NAME if plan.mode in ("both", "w3c-only") else None
     )
 
     if plan.download_installers:
         if bnet_installer is not None and not bnet_installer.exists():
             download_file(BATTLENET_SETUP_URL, bnet_installer, dry_run=plan.dry_run)
+        if webview2_installer is not None and not webview2_installer.exists():
+            download_file(WEBVIEW2_SETUP_URL, webview2_installer, dry_run=plan.dry_run)
         if w3c_installer is not None and not w3c_installer.exists():
             download_file(W3C_SETUP_URL, w3c_installer, dry_run=plan.dry_run)
 
-    return bnet_installer, w3c_installer
+    return bnet_installer, webview2_installer, w3c_installer
+
+
+def is_webview2_installed(prefix_dir: pathlib.Path) -> str | None:
+    app_dir = prefix_dir / "drive_c/Program Files (x86)/Microsoft/EdgeWebView/Application"
+    if not app_dir.is_dir():
+        return None
+    versions = sorted([p.name for p in app_dir.iterdir() if p.is_dir() and re.match(r"^\d+\.", p.name)])
+    return versions[-1] if versions else None
+
+
+def run_pending_installers(
+    plan: InstallPlan,
+    soda_prefix: pathlib.Path,
+    ge_prefix: pathlib.Path,
+    soda_runner: pathlib.Path | None,
+    ge_runner: pathlib.Path | None,
+    bnet_installer: pathlib.Path | None,
+    webview2_installer: pathlib.Path | None,
+    w3c_installer: pathlib.Path | None,
+) -> None:
+    if not plan.run_installers:
+        return
+
+    if plan.mode in ("both", "wc3-only") and soda_runner is not None and bnet_installer is not None:
+        soda_bnet = soda_prefix / "drive_c/Program Files (x86)/Battle.net/Battle.net.exe"
+        if not soda_bnet.exists():
+            if plan.dry_run:
+                print(f"[DRY-RUN] run {soda_runner / 'bin/wine'} {bnet_installer} in {soda_prefix}")
+            elif bnet_installer.exists() and (soda_runner / "bin/wine").exists():
+                env = os.environ.copy()
+                env["WINEPREFIX"] = str(soda_prefix)
+                env["WINENTSYNC"] = "1"
+                env["WINE_SIMULATE_WRITECOPY"] = "1"
+                subprocess.run([str(soda_runner / "bin/wine"), str(bnet_installer)], env=env, check=True)
+
+    if plan.mode in ("both", "w3c-only") and ge_runner is not None:
+        if not plan.dry_run and not shutil.which("umu-run"):
+            raise RuntimeError("umu-run is required to launch GE-Proton installers (install umu-launcher).")
+        env = umu_env_for_prefix(ge_prefix, ge_runner)
+        if webview2_installer is not None and not is_webview2_installed(ge_prefix):
+            if plan.dry_run:
+                print(f"[DRY-RUN] run umu-run {webview2_installer} in {ge_prefix}")
+            elif webview2_installer.exists():
+                subprocess.run(["umu-run", str(webview2_installer)], env=env, check=True)
+        ge_bnet = ge_prefix / "drive_c/Program Files (x86)/Battle.net/Battle.net.exe"
+        if bnet_installer is not None and not ge_bnet.exists():
+            if plan.dry_run:
+                print(f"[DRY-RUN] run umu-run {bnet_installer} in {ge_prefix}")
+            elif bnet_installer.exists():
+                subprocess.run(["umu-run", str(bnet_installer)], env=env, check=True)
+        ge_w3c = ge_prefix / "drive_c/Program Files/W3Champions/W3Champions.exe"
+        if w3c_installer is not None and not ge_w3c.exists():
+            if plan.dry_run:
+                print(f"[DRY-RUN] run umu-run msiexec /i {w3c_installer} in {ge_prefix}")
+            elif w3c_installer.exists():
+                subprocess.run(["umu-run", "msiexec", "/i", str(w3c_installer)], env=env, check=True)
 
 
 def execute_plan(plan: InstallPlan) -> None:
@@ -783,7 +941,7 @@ def execute_plan(plan: InstallPlan) -> None:
         write_dxvk_hybrid_conf(dxvk_conf, plan.igpu_filter, plan.dgpu_filter, dry_run=plan.dry_run)
 
     soda_runner, ge_runner = prepare_runners(plan)
-    bnet_installer, w3c_installer = prepare_installers(plan)
+    bnet_installer, webview2_installer, w3c_installer = prepare_installers(plan)
 
     username = getpass.getuser()
 
@@ -823,14 +981,38 @@ def execute_plan(plan: InstallPlan) -> None:
         )
         deploy_w3c_launchers(ge_prefix, dry_run=plan.dry_run)
 
-        wc3_source = plan.existing_wc3_dir or (soda_prefix / "drive_c/Program Files (x86)/Warcraft III")
-        if plan.mode == "both" and not plan.existing_wc3_dir and not plan.dry_run:
-            wc3_source.mkdir(parents=True, exist_ok=True)
-        link_shared_game_dir(
-            wc3_source,
-            ge_prefix / "drive_c/Program Files (x86)/Warcraft III",
-            dry_run=plan.dry_run,
-        )
+        if plan.existing_wc3_dir is not None:
+            link_shared_game_dir(
+                plan.existing_wc3_dir,
+                ge_prefix / "drive_c/Program Files (x86)/Warcraft III",
+                dry_run=plan.dry_run,
+            )
+        elif plan.mode == "both":
+            wc3_source = soda_prefix / "drive_c/Program Files (x86)/Warcraft III"
+            if not plan.dry_run:
+                wc3_source.mkdir(parents=True, exist_ok=True)
+            link_shared_game_dir(
+                wc3_source,
+                ge_prefix / "drive_c/Program Files (x86)/Warcraft III",
+                dry_run=plan.dry_run,
+            )
+
+    run_pending_installers(
+        plan,
+        soda_prefix,
+        ge_prefix,
+        soda_runner,
+        ge_runner,
+        bnet_installer,
+        webview2_installer,
+        w3c_installer,
+    )
+
+    # Re-ensure user.reg / Battle.net.config after installers may have touched them.
+    if plan.run_installers and not plan.dry_run and plan.mode in ("both", "w3c-only"):
+        ensure_user_reg_overrides(ge_prefix / "user.reg", dry_run=False)
+        ge_user_dir = resolve_ge_user_profile(ge_prefix, username, dry_run=False)
+        update_battlenet_config(ge_user_dir / "AppData/Roaming/Battle.net/Battle.net.config", dry_run=False)
 
     entries = build_lutris_entries(plan, soda_prefix, ge_prefix, dxvk_conf)
     if plan.register_lutris:
@@ -840,29 +1022,349 @@ def execute_plan(plan: InstallPlan) -> None:
     for entry in entries:
         print(f"  - {entry['name']} ({entry['slug']}) -> {entry['directory']}")
     bnet_str = str(bnet_installer) if bnet_installer else "<Battle.net-Setup.exe>"
-    w3c_str = str(w3c_installer) if w3c_installer else "<w3champions-Setup-1.5.6.exe>"
+    wv2_str = str(webview2_installer) if webview2_installer else f"<{WEBVIEW2_SETUP_NAME}>"
+    w3c_str = str(w3c_installer) if w3c_installer else f"<{W3C_SETUP_NAME}>"
+    umu_prefix_env = (
+        f"WINEPREFIX='{ge_prefix}' PROTONPATH='{ge_runner}' "
+        "PROTON_NO_NTSYNC=0 WINENTSYNC=1 WINE_SIMULATE_WRITECOPY=1 GAMEID=umu-default"
+    )
+    shared_wc3 = plan.mode == "both" or plan.existing_wc3_dir is not None
+
     if plan.lang == "es":
         print("\nSiguientes pasos manuales:")
+        step = 1
         if plan.mode in ("both", "wc3-only"):
-            print(f"  1. Instala Battle.net en el prefijo Soda si aún no existe:\n     WINEPREFIX='{soda_prefix}' '{soda_runner}/bin/wine' '{bnet_str}'")
-            print("  2. Abre Lutris y ejecuta 'Battle.net (W3C Lutris)' para iniciar sesión e instalar Warcraft III en C:\\Program Files (x86)\\Warcraft III.")
-            print("  3. Comprueba 'Warcraft III (Lutris)' hasta el menú principal.")
+            print(
+                f"  {step}. Instala Battle.net en el prefijo Soda si aún no existe:\n"
+                f"     WINEPREFIX='{soda_prefix}' '{soda_runner}/bin/wine' '{bnet_str}'"
+            )
+            step += 1
+            print(
+                f"  {step}. Abre Lutris y ejecuta 'Battle.net (W3C Lutris)' para iniciar sesión e instalar "
+                "Warcraft III en C:\\Program Files (x86)\\Warcraft III."
+            )
+            step += 1
+            print(f"  {step}. Comprueba 'Warcraft III (Lutris)' hasta el menú principal.")
+            step += 1
         if plan.mode in ("both", "w3c-only"):
-            print(f"  4. Instala Battle.net y W3Champions en el prefijo GE si aún no existen:\n     WINEPREFIX='{ge_prefix}' PROTONPATH='{ge_runner}' umu-run '{bnet_str}'\n     WINEPREFIX='{ge_prefix}' PROTONPATH='{ge_runner}' umu-run '{w3c_str}'")
-            print("  5. Inicia sesión en Battle.net dentro del prefijo GE y lanza 'W3Champions (GE-W3C)' desde Lutris (sin ventana cmd.exe si elegiste VBS).")
+            print(
+                f"  {step}. Instala Microsoft Edge WebView2 Runtime (OBLIGATORIO para W3Champions 1.6.x), "
+                "Battle.net y W3Champions MSI en el prefijo GE si aún no existen:\n"
+                f"     {umu_prefix_env} umu-run '{wv2_str}'\n"
+                f"     {umu_prefix_env} umu-run '{bnet_str}'\n"
+                f"     {umu_prefix_env} umu-run msiexec /i '{w3c_str}'"
+            )
+            step += 1
+            if shared_wc3:
+                print(
+                    f"  {step}. Abre 'Battle.net (GE-W3C)' en Lutris, inicia sesión, ve a Warcraft III y pulsa "
+                    "'Buscar el juego' ('Locate the game') -> C:\\Program Files (x86)\\Warcraft III "
+                    "(registra la ruta para FLO sin re-descargar los ~33 GiB)."
+                )
+            else:
+                print(
+                    f"  {step}. Abre 'Battle.net (GE-W3C)' en Lutris, inicia sesión e instala Warcraft III en "
+                    "C:\\Program Files (x86)\\Warcraft III."
+                )
+            step += 1
+            print(
+                f"  {step}. Lanza 'W3Champions (GE-W3C)' desde Lutris (sin ventana cmd.exe si elegiste VBS). "
+                "Si algo falla, ejecuta: python3 wc3_lutris.py --doctor"
+            )
     else:
         print("\nNext manual steps:")
+        step = 1
         if plan.mode in ("both", "wc3-only"):
-            print(f"  1. Install Battle.net in the Soda prefix if not already installed:\n     WINEPREFIX='{soda_prefix}' '{soda_runner}/bin/wine' '{bnet_str}'")
-            print("  2. Open Lutris and run 'Battle.net (W3C Lutris)' to sign in and install Warcraft III into C:\\Program Files (x86)\\Warcraft III.")
-            print("  3. Verify 'Warcraft III (Lutris)' reaches the main menu.")
+            print(
+                f"  {step}. Install Battle.net in the Soda prefix if not already installed:\n"
+                f"     WINEPREFIX='{soda_prefix}' '{soda_runner}/bin/wine' '{bnet_str}'"
+            )
+            step += 1
+            print(
+                f"  {step}. Open Lutris and run 'Battle.net (W3C Lutris)' to sign in and install "
+                "Warcraft III into C:\\Program Files (x86)\\Warcraft III."
+            )
+            step += 1
+            print(f"  {step}. Verify 'Warcraft III (Lutris)' reaches the main menu.")
+            step += 1
         if plan.mode in ("both", "w3c-only"):
-            print(f"  4. Install Battle.net and W3Champions in the GE prefix if not already installed:\n     WINEPREFIX='{ge_prefix}' PROTONPATH='{ge_runner}' umu-run '{bnet_str}'\n     WINEPREFIX='{ge_prefix}' PROTONPATH='{ge_runner}' umu-run '{w3c_str}'")
-            print("  5. Sign into Battle.net inside the GE prefix and launch 'W3Champions (GE-W3C)' from Lutris (no cmd.exe console window when VBS is enabled).")
+            print(
+                f"  {step}. Install Microsoft Edge WebView2 Runtime (REQUIRED for W3Champions 1.6.x), "
+                "Battle.net, and the W3Champions MSI in the GE prefix if not already installed:\n"
+                f"     {umu_prefix_env} umu-run '{wv2_str}'\n"
+                f"     {umu_prefix_env} umu-run '{bnet_str}'\n"
+                f"     {umu_prefix_env} umu-run msiexec /i '{w3c_str}'"
+            )
+            step += 1
+            if shared_wc3:
+                print(
+                    f"  {step}. Open 'Battle.net (GE-W3C)' in Lutris, sign in, select Warcraft III, and click "
+                    "'Locate the game' -> C:\\Program Files (x86)\\Warcraft III "
+                    "(registers the path for Battle.net + FLO without re-downloading ~33 GiB)."
+                )
+            else:
+                print(
+                    f"  {step}. Open 'Battle.net (GE-W3C)' in Lutris, sign in, and install Warcraft III into "
+                    "C:\\Program Files (x86)\\Warcraft III."
+                )
+            step += 1
+            print(
+                f"  {step}. Launch 'W3Champions (GE-W3C)' from Lutris (no cmd.exe console window when VBS is enabled). "
+                "To verify your setup anytime, run: python3 wc3_lutris.py --doctor"
+            )
+
+
+def _extract_yaml_prefix(yml_path: pathlib.Path) -> pathlib.Path | None:
+    if not yml_path.is_file():
+        return None
+    for line in yml_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        m = re.match(r"^\s+prefix:\s*(.+?)\s*$", line)
+        if m:
+            raw = m.group(1).strip().strip("'\"")
+            if raw:
+                return pathlib.Path(raw).expanduser()
+    return None
+
+
+def _check_reg_section_value(reg_path: pathlib.Path, section_prefix: str, key: str) -> str | None:
+    if not reg_path.is_file():
+        return None
+    lines = reg_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    for idx, line in enumerate(lines):
+        if line.startswith(section_prefix):
+            end = idx + 1
+            while end < len(lines) and not lines[end].startswith("["):
+                m = re.match(rf'^"{re.escape(key)}"="([^"]*)"$', lines[end])
+                if m:
+                    return m.group(1)
+                end += 1
+            return ""
+    return None
+
+
+def run_doctor(
+    base_dir: pathlib.Path,
+    lutris_dir: pathlib.Path,
+    soda_prefix_override: pathlib.Path | None = None,
+    ge_prefix_override: pathlib.Path | None = None,
+    drm_root: pathlib.Path = pathlib.Path("/sys/class/drm"),
+) -> int:
+    """Read-only diagnostic check for Warcraft III + W3Champions on Lutris."""
+    failures = 0
+    warnings = 0
+
+    def report(level: str, label: str, detail: str) -> None:
+        nonlocal failures, warnings
+        if level == "FAIL":
+            failures += 1
+        elif level == "WARN":
+            warnings += 1
+        print(f"  [{level:<4}] {label}: {detail}")
+
+    print("=== Warcraft III / W3Champions Lutris Doctor (Read-Only) ===")
+    print(f"System : {platform.system()} {platform.release()} | Python {platform.python_version()}")
+
+    is_hybrid, igpu, dgpu = detect_gpus(drm_root)
+    gpu_desc = f"hybrid (iGPU={igpu}, dGPU={dgpu})" if is_hybrid else f"single/non-hybrid (igpu={igpu}, dgpu={dgpu})"
+    print(f"GPU    : {gpu_desc}")
+
+    print("\n[Host Tools & Kernel]")
+    for tool in ("lutris", "umu-run", "vulkaninfo"):
+        found = shutil.which(tool)
+        if found:
+            report("OK", tool, found)
+        else:
+            lvl = "WARN" if tool == "vulkaninfo" else "FAIL"
+            report(lvl, tool, "not found in PATH")
+    if pathlib.Path("/dev/ntsync").exists():
+        report("OK", "/dev/ntsync", "present (ntsync kernel module active)")
+    else:
+        report("WARN", "/dev/ntsync", "not present (kernel < 6.14 or ntsync module not loaded)")
+
+    print("\n[Lutris Runners]")
+    runners_dir = lutris_dir / "runners" / "wine"
+    soda_runner = runners_dir / SODA_RUNNER_NAME
+    if soda_runner.exists():
+        dll = soda_runner / "lib/wine/x86_64-windows/crypt32.dll"
+        if dll.exists():
+            digest = sha256_file(dll)
+            if digest == CRYPT32_AFTER_SHA256:
+                report("OK", SODA_RUNNER_NAME, f"{soda_runner.resolve()} (crypt32.dll certfix verified)")
+            elif digest == CRYPT32_BEFORE_SHA256:
+                report("FAIL", SODA_RUNNER_NAME, "crypt32.dll is UNPATCHED (will hit 'Please check your VPN')")
+            else:
+                report("WARN", SODA_RUNNER_NAME, f"unexpected crypt32.dll SHA-256: {digest[:16]}...")
+        else:
+            report("FAIL", SODA_RUNNER_NAME, f"missing {dll}")
+    else:
+        report("INFO", SODA_RUNNER_NAME, "not installed (only needed for Soda normal-WC3 mode)")
+
+    ge_runner = runners_dir / GE_W3C_RUNNER_NAME
+    if ge_runner.exists():
+        report("OK", GE_W3C_RUNNER_NAME, str(ge_runner.resolve()))
+    else:
+        report("WARN", GE_W3C_RUNNER_NAME, f"not found in {runners_dir}")
+
+    # Resolve prefixes: explicit flag -> base_dir default -> Lutris YAML auto-discovery.
+    games_dir = lutris_dir / "games"
+    soda_prefix = soda_prefix_override or (base_dir / "warcraft-soda" / "prefix")
+    if not soda_prefix.exists():
+        discovered = _extract_yaml_prefix(games_dir / "warcraft-iii-lutris.yml")
+        if discovered and discovered.exists():
+            soda_prefix = discovered
+
+    ge_prefix = ge_prefix_override or (base_dir / "w3champions-ge" / "prefix")
+    if not ge_prefix.exists():
+        discovered = _extract_yaml_prefix(games_dir / "w3champions-ge-lutris.yml")
+        if discovered and discovered.exists():
+            ge_prefix = discovered
+
+    username = getpass.getuser()
+
+    if soda_prefix.exists():
+        print(f"\n[Soda Prefix] {soda_prefix}")
+        report("OK" if (soda_prefix / "system.reg").exists() else "FAIL", "system.reg", "initialized" if (soda_prefix / "system.reg").exists() else "missing (run wineboot -u)")
+        prefix_dll = soda_prefix / "drive_c/windows/system32/crypt32.dll"
+        if prefix_dll.exists():
+            d = sha256_file(prefix_dll)
+            if d == CRYPT32_AFTER_SHA256:
+                report("OK", "prefix crypt32.dll", "matches patched certfix SHA-256")
+            else:
+                report("FAIL", "prefix crypt32.dll", f"SHA-256 mismatch ({d[:16]}...); sync from patched Soda runner")
+        bb_ver = _check_reg_section_value(soda_prefix / "user.reg", "[Software\\\\Wine\\\\AppDefaults\\\\BlizzardBrowser.exe]", "Version")
+        report("OK" if bb_ver == "win10" else "FAIL", "BlizzardBrowser.exe", f"Version={bb_ver!r} (expected 'win10')")
+        wc3_exe = soda_prefix / "drive_c/Program Files (x86)/Warcraft III/_retail_/x86_64/Warcraft III.exe"
+        report("OK" if wc3_exe.exists() else "WARN", "Warcraft III.exe", str(wc3_exe) if wc3_exe.exists() else "not installed yet")
+
+    if ge_prefix.exists():
+        print(f"\n[GE-Proton W3C Prefix] {ge_prefix}")
+        if soda_prefix.exists() and ge_prefix.resolve() == soda_prefix.resolve():
+            report("FAIL", "Prefix isolation", "Soda and GE-Proton point to the SAME prefix directory! Separate them immediately.")
+        report("OK" if (ge_prefix / "system.reg").exists() else "FAIL", "system.reg", "initialized" if (ge_prefix / "system.reg").exists() else "missing (run umu-run wineboot -u)")
+        report("OK" if (ge_prefix / "drive_c/windows/system32/wscript.exe").exists() else "WARN", "wscript.exe", "present" if (ge_prefix / "drive_c/windows/system32/wscript.exe").exists() else "missing (needed for silent .vbs launcher)")
+
+        default_ver = _check_reg_section_value(ge_prefix / "user.reg", "[Software\\\\Wine]", "Version")
+        if default_ver == "win11":
+            report("FAIL", "Default Windows version", "win11 causes a white screen in W3Champions! Switch prefix back to win10.")
+        else:
+            report("OK", "Default Windows version", default_ver or "default (win10)")
+
+        wv_ver_reg = _check_reg_section_value(ge_prefix / "user.reg", "[Software\\\\Wine\\\\AppDefaults\\\\msedgewebview2.exe]", "Version")
+        report("OK" if wv_ver_reg == "win7" else "FAIL", "msedgewebview2.exe AppDefault", f"Version={wv_ver_reg!r} (expected 'win7' to avoid white screen)")
+
+        wv2_installed = is_webview2_installed(ge_prefix)
+        if wv2_installed:
+            report("OK", "WebView2 Runtime", f"installed (v{wv2_installed})")
+        else:
+            report("FAIL", "WebView2 Runtime", f"NOT installed! Download {WEBVIEW2_SETUP_URL} and install in GE prefix.")
+
+        ge_bnet = ge_prefix / "drive_c/Program Files (x86)/Battle.net/Battle.net.exe"
+        report("OK" if ge_bnet.exists() else "FAIL", "Battle.net.exe", "installed" if ge_bnet.exists() else "missing in GE prefix")
+
+        ge_user_dir = resolve_ge_user_profile(ge_prefix, username, dry_run=True)
+        bnet_cfg = ge_user_dir / "AppData/Roaming/Battle.net/Battle.net.config"
+        if bnet_cfg.is_file():
+            try:
+                cfg_data = json.loads(bnet_cfg.read_text(encoding="utf-8"))
+                behavior = cfg_data.get("Client", {}).get("GameLaunchWindowBehavior")
+                if behavior == "0":
+                    report("OK", "Battle.net.config", "Client.GameLaunchWindowBehavior = '0' (stays open for handoff)")
+                else:
+                    report("FAIL", "Battle.net.config", f"Client.GameLaunchWindowBehavior = {behavior!r} (must be '0' or W3C reports 'Battle.net is not running')")
+            except Exception as exc:
+                report("WARN", "Battle.net.config", f"could not parse JSON: {exc}")
+        else:
+            report("WARN", "Battle.net.config", f"not found at {bnet_cfg} (open Battle.net once or re-run installer)")
+
+        wc3_dir = ge_prefix / "drive_c/Program Files (x86)/Warcraft III"
+        wc3_exe = wc3_dir / "_retail_/x86_64/Warcraft III.exe"
+        if wc3_dir.is_symlink() and not wc3_dir.exists():
+            report("FAIL", "Warcraft III symlink", f"BROKEN symlink -> {os.readlink(wc3_dir)}")
+        elif wc3_exe.exists():
+            extra = f" (symlink -> {os.readlink(wc3_dir)})" if wc3_dir.is_symlink() else ""
+            report("OK", "Warcraft III.exe", f"found{extra}")
+        else:
+            report("FAIL", "Warcraft III.exe", f"not found at {wc3_exe}")
+
+        install_loc = _check_reg_section_value(
+            ge_prefix / "system.reg",
+            "[Software\\\\Wow6432Node\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Uninstall\\\\Warcraft III]",
+            "InstallLocation",
+        )
+        if install_loc:
+            report("OK", "WC3 Registry (FLO)", f"InstallLocation={install_loc}")
+        else:
+            report(
+                "FAIL",
+                "WC3 Registry (FLO)",
+                "Missing Uninstall\\Warcraft III key! Causes 'tauri_plugin_flo::platform: Failed to resolve Warcraft III installation'. "
+                "Open Battle.net in this prefix and click 'Locate the game' -> C:\\Program Files (x86)\\Warcraft III.",
+            )
+
+        ge_w3c = ge_prefix / "drive_c/Program Files/W3Champions/W3Champions.exe"
+        report("OK" if ge_w3c.exists() else "FAIL", "W3Champions.exe", "installed" if ge_w3c.exists() else "missing (install W3Champions MSI)")
+
+        w3c_json = ge_user_dir / "AppData/Roaming/W3Champions/W3Champions.json"
+        if w3c_json.is_file():
+            try:
+                j = json.loads(w3c_json.read_text(encoding="utf-8"))
+                gp = j.get("gameInstallationPath")
+                report("OK" if gp else "WARN", "W3Champions.json", f"gameInstallationPath={gp!r}")
+            except Exception as exc:
+                report("WARN", "W3Champions.json", f"parse error: {exc}")
+
+        for helper in ("w3champions-lutris.cmd", "w3champions-launch.vbs"):
+            hp = ge_prefix / "drive_c" / helper
+            if not hp.is_file():
+                report("WARN", helper, "missing in drive_c")
+            elif b"\r\n" not in hp.read_bytes():
+                report("WARN", helper, "missing CRLF line endings")
+            else:
+                report("OK", helper, "present (CRLF)")
+
+    print("\n[Lutris YAML Configs]")
+    found_any_yml = False
+    for slug, is_proton in (
+        ("warcraft-iii-lutris", False),
+        ("battlenet-w3c-lutris", False),
+        ("w3champions-ge-lutris", True),
+        ("battlenet-ge-w3c-lutris", True),
+    ):
+        yml_path = games_dir / f"{slug}.yml"
+        if not yml_path.is_file():
+            continue
+        found_any_yml = True
+        text = yml_path.read_text(encoding="utf-8", errors="replace")
+        issues: list[str] = []
+        if is_proton:
+            if "dxvk_version:" in text or "vkd3d_version:" in text:
+                issues.append("must not set dxvk_version/vkd3d_version on Proton entry")
+            if re.search(r"^\s+Desktop:\s*true\b", text, re.MULTILINE):
+                issues.append("Desktop must be false on Proton entry")
+            if "W3C_SHARED_QUERY:" not in text:
+                issues.append("missing W3C_SHARED_QUERY: '1'")
+            if "PROTON_NO_NTSYNC:" not in text:
+                issues.append("missing PROTON_NO_NTSYNC: '0'")
+            if "WINE_SIMULATE_WRITECOPY:" not in text:
+                issues.append("missing WINE_SIMULATE_WRITECOPY: '1'")
+        if not is_hybrid and "__GLX_VENDOR_LIBRARY_NAME: mesa" in text and dgpu == "NVIDIA":
+            issues.append("__GLX_VENDOR_LIBRARY_NAME: mesa set on non-hybrid NVIDIA system")
+        if issues:
+            report("FAIL", f"{slug}.yml", "; ".join(issues))
+        else:
+            report("OK", f"{slug}.yml", "valid")
+    if not found_any_yml:
+        report("INFO", "Lutris YAMLs", f"no generated Warcraft/W3C YAMLs found in {games_dir}")
+
+    print(f"\nSummary: {failures} failure(s), {warnings} warning(s).")
+    return 1 if failures else 0
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="Warcraft III & W3Champions Lutris installer/configurator")
+    p = argparse.ArgumentParser(description="Warcraft III & W3Champions Lutris installer/configurator & doctor")
+    p.add_argument("--doctor", action="store_true", help="Run read-only diagnostics on system, prefixes, and Lutris configs")
+    p.add_argument("--soda-prefix", help="Explicit Soda prefix path (for --doctor)")
+    p.add_argument("--ge-prefix", help="Explicit GE-Proton W3C prefix path (for --doctor)")
     p.add_argument("--lang", choices=("es", "en"), help="UI language (es or en)")
     p.add_argument("--non-interactive", action="store_true", help="Run without interactive prompts")
     p.add_argument("--mode", choices=("both", "wc3-only", "w3c-only"), default="both")
@@ -878,6 +1380,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-download", dest="download", action="store_false")
     p.add_argument("--download-installers", dest="download_installers", action="store_true", default=False)
     p.add_argument("--no-download-installers", dest="download_installers", action="store_false")
+    p.add_argument("--run-installers", dest="run_installers", action="store_true", default=False)
+    p.add_argument("--no-run-installers", dest="run_installers", action="store_false")
     p.add_argument("--init-prefixes", dest="init_prefixes", action="store_true", default=True)
     p.add_argument("--no-init-prefixes", dest="init_prefixes", action="store_false")
     p.add_argument("--register-lutris", dest="register_lutris", action="store_true", default=True)
@@ -891,6 +1395,13 @@ def build_arg_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_arg_parser()
     args = parser.parse_args(argv)
+    if args.doctor:
+        base_dir = pathlib.Path(args.base_dir or (pathlib.Path.home() / "Games" / "warcraft-lutris")).expanduser()
+        lutris_dir = pathlib.Path(args.lutris_dir).expanduser()
+        soda_override = pathlib.Path(args.soda_prefix).expanduser() if args.soda_prefix else None
+        ge_override = pathlib.Path(args.ge_prefix).expanduser() if args.ge_prefix else None
+        return run_doctor(base_dir, lutris_dir, soda_override, ge_override)
+
     plan = plan_from_args(args) if args.non_interactive else prompt_interactive(args)
     try:
         execute_plan(plan)
