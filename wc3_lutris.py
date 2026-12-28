@@ -63,48 +63,70 @@ VENDOR_FILTER_MAP = {
 
 MESSAGES = {
     "es": {
-        "banner": "=== Instalador / Configurador de Warcraft III y W3Champions en Lutris ===",
+        "banner": "=== Instalador de Warcraft III y W3Champions en Lutris ===",
+        "nav_tip": "Tip: escribe 'b' para volver o 'q' / Ctrl+C para cancelar.",
         "choose_mode": (
             "Modo de instalación:\n"
-            "  1) Warcraft III normal (Soda) + W3Champions (GE-Proton11-7-W3C-2), 1 sola carpeta de juego por symlink [recomendado si el menú normal falla en Proton]\n"
-            "  2) Solo W3Champions / prefijo único GE-Proton11-7-W3C-2 (independiente o enlazado a un Warcraft III existente)\n"
-            "  3) Solo Warcraft III normal (Soda con parche certfix, sin W3Champions)\n"
+            "  1) Warcraft III + W3Champions — 2 prefijos, 1 carpeta de juego\n"
+            "  2) Solo W3Champions — 1 prefijo único\n"
+            "  3) Solo Warcraft III normal\n"
+            "  b) Volver al idioma\n"
+            "  0) Cancelar y salir\n"
             "Elige [1]: "
         ),
-        "ask_base_dir": "Carpeta base donde guardar prefijos, runners y config",
-        "ask_existing_wc3": "Ruta a carpeta 'Warcraft III' existente (vacío si la vas a instalar dentro del prefijo)",
-        "ask_hybrid": "¿Usar split de GPU híbrida DXVK (iGPU={igpu} para launchers, dGPU={dgpu} para el juego)? [S/n]: ",
-        "ask_silent": "¿Usar lanzador silencioso con wscript.exe (.vbs) para evitar consola cmd.exe en W3Champions? [S/n]: ",
-        "ask_download": "¿Descargar/verificar runners desde GitHub si no están presentes? [S/n]: ",
-        "ask_download_installers": "¿Descargar también Battle.net-Setup.exe, WebView2 Runtime y W3Champions MSI (1.6.x)? [S/n]: ",
-        "ask_run_installers": "¿Ejecutar automáticamente los instaladores pendientes (WebView2, Battle.net, W3Champions) ahora? [s/N]: ",
-        "ask_lutris": "¿Registrar las entradas en Lutris (~/.local/share/lutris)? [S/n]: ",
+        "invalid_choice": "Opción no válida. Intenta de nuevo.",
+        "ask_base_dir": "Carpeta base",
+        "ask_existing_wc3": "Ruta a Warcraft III ya instalado, o Enter para instalar desde cero",
+        "ask_hybrid": "¿Activar split de GPU híbrida {igpu} + {dgpu}? [{yn}]: ",
+        "ask_silent": "¿Ocultar consola cmd.exe al abrir W3Champions? [{yn}]: ",
+        "ask_download": "¿Descargar runners desde GitHub si faltan? [{yn}]: ",
+        "ask_download_installers": "¿Descargar instaladores de Battle.net, WebView2 y W3Champions? [{yn}]: ",
+        "ask_run_installers": "¿Abrir los instaladores Windows automáticamente al terminar? [{yn}]: ",
+        "ask_lutris": "¿Registrar las entradas en Lutris? [{yn}]: ",
+        "confirm_header": "\n--- Resumen ---",
+        "confirm_prompt": "¿Continuar? [S/n, b=volver, 0=cancelar]: ",
+        "cancelled": "Cancelado. No se modificó ningún archivo.",
         "dry_run_note": "[DRY-RUN] Simulación activa: no se modificará ningún archivo.",
         "lutris_running": "ERROR: Lutris está en ejecución. Ciérralo antes de modificar pga.db.",
         "done_header": "\n=== Configuración completada ===",
     },
     "en": {
-        "banner": "=== Warcraft III & W3Champions Lutris Installer / Configurator ===",
+        "banner": "=== Warcraft III & W3Champions Lutris Installer ===",
+        "nav_tip": "Tip: type 'b' to go back or 'q' / Ctrl+C to cancel.",
         "choose_mode": (
             "Install mode:\n"
-            "  1) Normal Warcraft III (Soda) + W3Champions (GE-Proton11-7-W3C-2), single shared game dir via symlink [recommended if normal WC3 menu hangs on Proton]\n"
-            "  2) W3Champions / single GE-Proton11-7-W3C-2 prefix (standalone or symlinked to an existing Warcraft III dir)\n"
-            "  3) Normal Warcraft III only (Soda with certfix patch, no W3Champions)\n"
+            "  1) Warcraft III + W3Champions — dual prefix, 1 shared game folder\n"
+            "  2) W3Champions only — single prefix\n"
+            "  3) Normal Warcraft III only\n"
+            "  b) Back to language\n"
+            "  0) Cancel and exit\n"
             "Select [1]: "
         ),
-        "ask_base_dir": "Base directory for prefixes, runners, and config",
-        "ask_existing_wc3": "Path to existing 'Warcraft III' folder (leave empty if installing fresh inside prefix)",
-        "ask_hybrid": "Enable DXVK hybrid GPU split (iGPU={igpu} for launchers, dGPU={dgpu} for game)? [Y/n]: ",
-        "ask_silent": "Use silent wscript.exe (.vbs) launcher to hide cmd.exe console for W3Champions? [Y/n]: ",
-        "ask_download": "Download/verify runners from GitHub if missing? [Y/n]: ",
-        "ask_download_installers": "Also download Battle.net-Setup.exe, WebView2 Runtime, and W3Champions MSI (1.6.x)? [Y/n]: ",
-        "ask_run_installers": "Automatically launch pending Windows installers (WebView2, Battle.net, W3Champions) now? [y/N]: ",
-        "ask_lutris": "Register entries in Lutris (~/.local/share/lutris)? [Y/n]: ",
+        "invalid_choice": "Invalid option. Please try again.",
+        "ask_base_dir": "Base directory",
+        "ask_existing_wc3": "Existing Warcraft III path, or press Enter for a fresh install",
+        "ask_hybrid": "Enable hybrid GPU split {igpu} + {dgpu}? [{yn}]: ",
+        "ask_silent": "Hide cmd.exe console window when launching W3Champions? [{yn}]: ",
+        "ask_download": "Download missing runners from GitHub? [{yn}]: ",
+        "ask_download_installers": "Download Battle.net, WebView2, and W3Champions installers? [{yn}]: ",
+        "ask_run_installers": "Launch pending Windows installers automatically after setup? [{yn}]: ",
+        "ask_lutris": "Register entries in Lutris? [{yn}]: ",
+        "confirm_header": "\n--- Summary ---",
+        "confirm_prompt": "Proceed? [Y/n, b=back, 0=cancel]: ",
+        "cancelled": "Cancelled. No files were modified.",
         "dry_run_note": "[DRY-RUN] Simulation mode: no files will be modified.",
         "lutris_running": "ERROR: Lutris is currently running. Close Lutris before updating pga.db.",
         "done_header": "\n=== Configuration complete ===",
     },
 }
+
+
+class _GoBack(Exception):
+    pass
+
+
+class _Cancelled(Exception):
+    pass
 
 
 @dataclasses.dataclass
@@ -178,69 +200,224 @@ def find_latest_lutris_component(lutris_dir: pathlib.Path, subdir: str) -> str |
     return str(dirs[-1]) if dirs else None
 
 
-def prompt_yes_no(prompt_text: str, default: bool = True) -> bool:
-    ans = input(prompt_text).strip().lower()
-    if not ans:
-        return default
-    return ans in ("y", "yes", "s", "si", "sí")
+def _read_input(prompt_text: str, allow_back: bool = True) -> str:
+    try:
+        raw = input(prompt_text).strip()
+    except (KeyboardInterrupt, EOFError) as exc:
+        print()
+        raise _Cancelled() from exc
+    low = raw.lower()
+    if low in ("q", "quit", "exit", "cancel", "cancelar", "salir"):
+        raise _Cancelled()
+    if allow_back and low in ("b", "back", "volver", "regresar"):
+        raise _GoBack()
+    return raw
 
 
-def prompt_interactive(args: argparse.Namespace) -> InstallPlan:
-    lang = args.lang
-    if not lang:
-        choice = input("Language / Idioma [1=Español, 2=English] (1): ").strip()
-        lang = "en" if choice == "2" else "es"
+def _yn_hint(lang: str, default: bool) -> str:
+    if lang == "es":
+        return "S/n" if default else "s/N"
+    return "Y/n" if default else "y/N"
 
-    print(msg(lang, "banner"))
-    mode_choice = input(msg(lang, "choose_mode")).strip()
-    mode = {"1": "both", "2": "w3c-only", "3": "wc3-only", "": "both"}.get(mode_choice, "both")
 
-    default_base = pathlib.Path(args.base_dir or (pathlib.Path.home() / "Games" / "warcraft-lutris"))
-    base_raw = input(f"{msg(lang, 'ask_base_dir')} [{default_base}]: ").strip()
-    base_dir = pathlib.Path(base_raw).expanduser() if base_raw else default_base
+def prompt_yes_no(prompt_text: str, default: bool = True, lang: str = "es", allow_zero_cancel: bool = False) -> bool:
+    while True:
+        ans = _read_input(prompt_text, allow_back=True).lower()
+        if not ans:
+            return default
+        if allow_zero_cancel and ans == "0":
+            raise _Cancelled()
+        if ans in ("y", "yes", "s", "si", "sí"):
+            return True
+        if ans in ("n", "no"):
+            return False
+        print(msg(lang, "invalid_choice"))
 
-    existing_raw = input(f"{msg(lang, 'ask_existing_wc3')}: ").strip()
-    existing_wc3_dir = pathlib.Path(existing_raw).expanduser() if existing_raw else None
 
+def prompt_interactive(args: argparse.Namespace) -> InstallPlan | None:
     is_hybrid_detected, igpu, dgpu = detect_gpus()
-    if args.hybrid_gpu == "auto":
-        hybrid_gpu = prompt_yes_no(msg(lang, "ask_hybrid", igpu=igpu, dgpu=dgpu), default=is_hybrid_detected)
-    else:
-        hybrid_gpu = args.hybrid_gpu == "on"
-
-    silent_vbs = True
-    if mode in ("both", "w3c-only"):
-        silent_vbs = prompt_yes_no(msg(lang, "ask_silent"), default=True)
-
-    download_runners = prompt_yes_no(msg(lang, "ask_download"), default=True)
-    download_installers = prompt_yes_no(msg(lang, "ask_download_installers"), default=True)
-    run_installers = False
-    if download_installers:
-        run_installers = prompt_yes_no(msg(lang, "ask_run_installers"), default=False)
-    register_lutris = prompt_yes_no(msg(lang, "ask_lutris"), default=True)
-
+    default_base = pathlib.Path(args.base_dir or (pathlib.Path.home() / "Games" / "warcraft-lutris"))
     lutris_dir = pathlib.Path(args.lutris_dir).expanduser()
     dxvk_path = args.dxvk_dir or find_latest_lutris_component(lutris_dir, "dxvk")
     vkd3d_path = args.vkd3d_dir or find_latest_lutris_component(lutris_dir, "vkd3d")
 
+    state: dict[str, object] = {
+        "lang": args.lang or "es",
+        "mode": "both",
+        "base_dir": default_base,
+        "existing_wc3_dir": None,
+        "hybrid_gpu": is_hybrid_detected if args.hybrid_gpu == "auto" else (args.hybrid_gpu == "on"),
+        "silent_vbs": True,
+        "download_runners": True,
+        "download_installers": True,
+        "run_installers": False,
+        "register_lutris": True,
+    }
+
+    steps = [
+        "lang",
+        "mode",
+        "base_dir",
+        "existing_wc3",
+        "hybrid_gpu",
+        "silent_vbs",
+        "download_runners",
+        "download_installers",
+        "run_installers",
+        "register_lutris",
+        "confirm",
+    ]
+
+    def should_ask(step_name: str) -> bool:
+        if step_name == "lang":
+            return args.lang is None
+        if step_name == "hybrid_gpu":
+            return args.hybrid_gpu == "auto"
+        if step_name == "silent_vbs":
+            return state["mode"] in ("both", "w3c-only")
+        if step_name == "run_installers":
+            return bool(state["download_installers"])
+        return True
+
+    idx = 0
+    while idx < len(steps) and not should_ask(steps[idx]):
+        idx += 1
+
+    try:
+        while idx < len(steps):
+            step = steps[idx]
+            lang = str(state["lang"])
+            try:
+                if step == "lang":
+                    while True:
+                        choice = _read_input(
+                            "Language / Idioma [1=Español, 2=English, 0=Salir/Exit] [1]: ",
+                            allow_back=False,
+                        )
+                        if choice in ("", "1"):
+                            state["lang"] = "es"
+                            break
+                        if choice == "2":
+                            state["lang"] = "en"
+                            break
+                        if choice == "0":
+                            raise _Cancelled()
+                        print("Invalid option / Opción no válida.")
+                elif step == "mode":
+                    print(msg(lang, "banner"))
+                    print(msg(lang, "nav_tip"))
+                    while True:
+                        choice = _read_input(msg(lang, "choose_mode"), allow_back=True)
+                        if choice in ("", "1"):
+                            state["mode"] = "both"
+                            break
+                        if choice == "2":
+                            state["mode"] = "w3c-only"
+                            break
+                        if choice == "3":
+                            state["mode"] = "wc3-only"
+                            break
+                        if choice == "0":
+                            raise _Cancelled()
+                        print(msg(lang, "invalid_choice"))
+                elif step == "base_dir":
+                    cur = state["base_dir"]
+                    raw = _read_input(f"{msg(lang, 'ask_base_dir')} [{cur}]: ", allow_back=True)
+                    state["base_dir"] = pathlib.Path(raw).expanduser() if raw else cur
+                elif step == "existing_wc3":
+                    raw = _read_input(f"{msg(lang, 'ask_existing_wc3')}: ", allow_back=True)
+                    state["existing_wc3_dir"] = pathlib.Path(raw).expanduser() if raw else None
+                elif step == "hybrid_gpu":
+                    yn = _yn_hint(lang, bool(state["hybrid_gpu"]))
+                    state["hybrid_gpu"] = prompt_yes_no(
+                        msg(lang, "ask_hybrid", igpu=igpu, dgpu=dgpu, yn=yn),
+                        default=bool(state["hybrid_gpu"]),
+                        lang=lang,
+                    )
+                elif step == "silent_vbs":
+                    yn = _yn_hint(lang, bool(state["silent_vbs"]))
+                    state["silent_vbs"] = prompt_yes_no(
+                        msg(lang, "ask_silent", yn=yn),
+                        default=bool(state["silent_vbs"]),
+                        lang=lang,
+                    )
+                elif step == "download_runners":
+                    yn = _yn_hint(lang, bool(state["download_runners"]))
+                    state["download_runners"] = prompt_yes_no(
+                        msg(lang, "ask_download", yn=yn),
+                        default=bool(state["download_runners"]),
+                        lang=lang,
+                    )
+                elif step == "download_installers":
+                    yn = _yn_hint(lang, bool(state["download_installers"]))
+                    state["download_installers"] = prompt_yes_no(
+                        msg(lang, "ask_download_installers", yn=yn),
+                        default=bool(state["download_installers"]),
+                        lang=lang,
+                    )
+                    if not state["download_installers"]:
+                        state["run_installers"] = False
+                elif step == "run_installers":
+                    yn = _yn_hint(lang, bool(state["run_installers"]))
+                    state["run_installers"] = prompt_yes_no(
+                        msg(lang, "ask_run_installers", yn=yn),
+                        default=bool(state["run_installers"]),
+                        lang=lang,
+                    )
+                elif step == "register_lutris":
+                    yn = _yn_hint(lang, bool(state["register_lutris"]))
+                    state["register_lutris"] = prompt_yes_no(
+                        msg(lang, "ask_lutris", yn=yn),
+                        default=bool(state["register_lutris"]),
+                        lang=lang,
+                    )
+                elif step == "confirm":
+                    print(msg(lang, "confirm_header"))
+                    print(f"  mode={state['mode']} | base_dir={state['base_dir']}")
+                    if state["existing_wc3_dir"]:
+                        print(f"  existing_wc3_dir={state['existing_wc3_dir']}")
+                    print(
+                        f"  hybrid_gpu={state['hybrid_gpu']} | download_runners={state['download_runners']} | "
+                        f"download_installers={state['download_installers']} | register_lutris={state['register_lutris']}"
+                    )
+                    ok = prompt_yes_no(msg(lang, "confirm_prompt"), default=True, lang=lang, allow_zero_cancel=True)
+                    if not ok:
+                        raise _Cancelled()
+
+                idx += 1
+                while idx < len(steps) and not should_ask(steps[idx]):
+                    idx += 1
+            except _GoBack:
+                prev = idx - 1
+                while prev >= 0 and not should_ask(steps[prev]):
+                    prev -= 1
+                if prev >= 0:
+                    idx = prev
+                else:
+                    # Already at first step: allow stepping back to language even if --lang was given.
+                    idx = 0
+    except _Cancelled:
+        print(msg(str(state["lang"]), "cancelled"))
+        return None
+
     return InstallPlan(
-        lang=lang,
-        mode=mode,
-        base_dir=base_dir,
+        lang=str(state["lang"]),
+        mode=str(state["mode"]),
+        base_dir=pathlib.Path(str(state["base_dir"])),
         lutris_dir=lutris_dir,
-        existing_wc3_dir=existing_wc3_dir,
-        hybrid_gpu=hybrid_gpu,
+        existing_wc3_dir=state["existing_wc3_dir"] if isinstance(state["existing_wc3_dir"], pathlib.Path) else None,
+        hybrid_gpu=bool(state["hybrid_gpu"]),
         igpu_filter=args.igpu_filter or igpu,
         dgpu_filter=args.dgpu_filter or dgpu,
-        silent_vbs=silent_vbs,
-        download_runners=download_runners,
-        download_installers=download_installers,
+        silent_vbs=bool(state["silent_vbs"]),
+        download_runners=bool(state["download_runners"]),
+        download_installers=bool(state["download_installers"]),
         init_prefixes=args.init_prefixes,
-        register_lutris=register_lutris,
+        register_lutris=bool(state["register_lutris"]),
         dxvk_path=dxvk_path,
         vkd3d_path=vkd3d_path,
         dry_run=args.dry_run,
-        run_installers=run_installers,
+        run_installers=bool(state["run_installers"]),
     )
 
 
@@ -1403,6 +1580,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_doctor(base_dir, lutris_dir, soda_override, ge_override)
 
     plan = plan_from_args(args) if args.non_interactive else prompt_interactive(args)
+    if plan is None:
+        return 0
     try:
         execute_plan(plan)
     except RuntimeError as exc:

@@ -357,6 +357,43 @@ class TestWc3Lutris(unittest.TestCase):
         self.assertTrue(plan_custom.download_installers)
         self.assertTrue(plan_custom.run_installers)
 
+    def test_interactive_back_and_cancel(self) -> None:
+        parser = wc3_lutris.build_arg_parser()
+        args = parser.parse_args([])
+
+        # 1) Cancel immediately with '0' at mode menu after choosing Spanish
+        with mock.patch("builtins.input", side_effect=["1", "0"]), redirect_stdout(io.StringIO()):
+            self.assertIsNone(wc3_lutris.prompt_interactive(args))
+
+        # 2) Go back ('b') from mode -> switch to English ('2'), pick w3c-only ('2'), accept defaults, cancel at confirm ('0')
+        answers = ["1", "b", "2", "2", "", "", "", "", "", "", "", "", "0"]
+        with (
+            mock.patch.object(wc3_lutris, "detect_gpus", return_value=(False, "Intel", "NVIDIA")),
+            mock.patch("builtins.input", side_effect=answers),
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assertIsNone(wc3_lutris.prompt_interactive(args))
+
+        # 3) Complete wizard after going back from base_dir to mode
+        answers_ok = ["2", "1", "b", "2", "/tmp/wc3-test", "", "n", "y", "n", "n", "n", "y"]
+        with (
+            mock.patch.object(wc3_lutris, "detect_gpus", return_value=(False, "Intel", "NVIDIA")),
+            mock.patch("builtins.input", side_effect=answers_ok),
+            redirect_stdout(io.StringIO()),
+        ):
+            plan = wc3_lutris.prompt_interactive(args)
+        self.assertIsNotNone(plan)
+        assert plan is not None
+        self.assertEqual(plan.lang, "en")
+        self.assertEqual(plan.mode, "w3c-only")
+        self.assertEqual(plan.base_dir, pathlib.Path("/tmp/wc3-test"))
+        self.assertFalse(plan.download_installers)
+        self.assertFalse(plan.run_installers)
+
+        # 4) Ctrl+C cancels cleanly without raising KeyboardInterrupt
+        with mock.patch("builtins.input", side_effect=KeyboardInterrupt), redirect_stdout(io.StringIO()):
+            self.assertIsNone(wc3_lutris.prompt_interactive(args))
+
 
 if __name__ == "__main__":
     unittest.main()
